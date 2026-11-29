@@ -1,0 +1,8 @@
+{
+  "name": "Remix Mamar Fuchka \u0026 Cha Stall",
+  "description": "A vibrant Bangladeshi street food time-management game in Bengali and English where you serve Jhal Fuchka, hot Singara, and Matir Cup Dudh Cha to hungry Dhaka customers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

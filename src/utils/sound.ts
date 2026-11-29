@@ -1,0 +1,1505 @@
+import { VoiceProsody } from '../types/game';
+
+const MUTE_STORAGE_KEY = 'mamar_stall_muted_v2';
+const CUSTOM_MP3_STORAGE_KEY = 'mamar_stall_custom_mp3_v1';
+
+export type VoiceRole = 'mama' | 'adult' | 'kid' | 'chadabaz' | 'police';
+
+export type CustomAudioSlotId =
+  | 'slap'
+  | 'police_siren'
+  | 'mama_scold'
+  | 'chadabaz_threat'
+  | 'kid_voice'
+  | 'customer_voice'
+  | 'tea_pour'
+  | 'oil_sizzle'
+  | 'coin_clink';
+
+export interface CustomAudioSlotMeta {
+  id: CustomAudioSlotId;
+  labelBn: string;
+  labelEn: string;
+  fileName?: string;
+  dataUrl?: string;
+}
+
+export const CUSTOM_AUDIO_SLOT_DEFS: Array<{
+  id: CustomAudioSlotId;
+  labelBn: string;
+  labelEn: string;
+}> = [
+  { id: 'slap', labelBn: 'থাপ্পড়ের শব্দ (ঠাস!)', labelEn: 'Giant Slap SFX' },
+  { id: 'police_siren', labelBn: 'পুলিশ সাইরেন ও বাঁশি', labelEn: 'Police Siren & Whistle' },
+  { id: 'mama_scold', labelBn: 'মামার ভয়েস / ধমক', labelEn: 'Mama Voice / Scold' },
+  { id: 'chadabaz_threat', labelBn: 'চাঁদাবাজের হুমকি ভয়েস', labelEn: 'Chadabaz Threat Voice' },
+  { id: 'kid_voice', labelBn: 'দুষ্টু ছাত্রের ভয়েস', labelEn: 'School Kid Voice' },
+  { id: 'customer_voice', labelBn: 'ক্রেতার ভয়েস', labelEn: 'Customer Voice' },
+  { id: 'tea_pour', labelBn: 'চা ঢালার শব্দ', labelEn: 'Tea Pouring SFX' },
+  { id: 'oil_sizzle', labelBn: 'গরম তেলের ছ্যাঁক', labelEn: 'Hot Oil Sizzle SFX' },
+  { id: 'coin_clink', labelBn: 'টাকা (৳) কয়েন শব্দ', labelEn: 'Taka Coin Clink SFX' },
+];
+
+export interface SpeakDialogueOptions {
+  role?: VoiceRole;
+  slot?: CustomAudioSlotId;
+  prosody?: VoiceProsody;
+  pauseMs?: number;
+  onAudioEnd?: () => void;
+}
+
+const DIALOGUE_VOLUME = 0.65;
+const FADE_DURATION_MS = 50;
+
+const DEFAULT_ROLE_PROSODY: Record<VoiceRole, { rate: string; pitch: string }> = {
+  mama: { rate: '-10%', pitch: '-2Hz' },
+  adult: { rate: '-10%', pitch: '-4Hz' },
+  kid: { rate: '-10%', pitch: '+14Hz' },
+  chadabaz: { rate: '-10%', pitch: '-14Hz' },
+  police: { rate: '-10%', pitch: '-5Hz' },
+};
+
+class ArcadeSoundEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private muted: boolean = false;
+  private noiseBuffer: AudioBuffer | null = null;
+  private customSlots: Partial<Record<CustomAudioSlotId, { dataUrl: string; fileName: string }>> =
+    {};
+
+  // Strict Sequential Audio Lock state
+  private currentAudio: HTMLAudioElement | null = null;
+  private currentAudioCleanup: (() => void) | null = null;
+  private pendingTimers: Set<ReturnType<typeof globalThis.setTimeout>> = new Set();
+  private speechEpoch: number = 0;
+  private speaking: boolean = false;
+  private speakingListeners: Set<(speaking: boolean) => void> = new Set();
+
+  private mp3BlobCache: Map<string, string> = new Map();
+  private inFlightTts: Map<string, Promise<string | null>> = new Map();
+  private proxyUnavailable: boolean = false;
+  private unlocked: boolean = false;
+
+  // Ambient Soundscapes (Soft Dhaka Street + Soothing Monsoon Rain)
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainActive: boolean = false;
+  private streetActive: boolean = false;
+  private streetBellTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private streetHumSource: AudioBufferSourceNode | null = null;
+  private streetHumGain: GainNode | null = null;
+
+  constructor() {
+    this.muted = false;
+    try {
+      const storedMute = localStorage.getItem(MUTE_STORAGE_KEY);
+      if (storedMute === 'true') {
+        this.muted = true;
+      }
+      const rawSlots = localStorage.getItem(CUSTOM_MP3_STORAGE_KEY);
+      if (rawSlots) {
+        const parsed = JSON.parse(rawSlots);
+        if (parsed && typeof parsed === 'object') {
+          this.customSlots = parsed;
+        }
+      }
+    } catch {
+      this.muted = false;
+    }
+  }
+
+  public isSpeaking(): boolean {
+    return this.speaking;
+  }
+
+  public onSpeakingChange(listener: (speaking: boolean) => void): () => void {
+    this.speakingListeners.add(listener);
+    return () => {
+      this.speakingListeners.delete(listener);
+    };
+  }
+
+  private setSpeaking(val: boolean) {
+    if (this.speaking === val) return;
+    this.speaking = val;
+    this.speakingListeners.forEach((fn) => fn(val));
+  }
+
+  private scheduleTimer(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout> {
+    const id = globalThis.setTimeout(() => {
+      this.pendingTimers.delete(id);
+      fn();
+    }, ms);
+    this.pendingTimers.add(id);
+    return id;
+  }
+
+  private clearTimer(id: ReturnType<typeof globalThis.setTimeout> | null) {
+    if (!id) return;
+    globalThis.clearTimeout(id);
+    this.pendingTimers.delete(id);
+  }
+
+  /**
+   * Unlocks Web Audio API immediately on user gesture so autoplay restrictions never silence SFX.
+   */
+  public unlockAudio(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      if (!this.unlocked) {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+        this.unlocked = true;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setMuted(mute: boolean): void {
+    this.muted = mute;
+    try {
+      localStorage.setItem(MUTE_STORAGE_KEY, String(this.muted));
+    } catch {
+      // ignore
+    }
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1.0, this.ctx.currentTime);
+    }
+    if (this.muted) {
+      this.stopSpeech();
+      this.stopAllAmbienceNodes();
+    } else {
+      if (this.streetActive) this.startStreetAmbienceNodes();
+      if (this.rainActive) this.startRainAmbienceNodes();
+    }
+  }
+
+  public toggleMute(): boolean {
+    this.unlockAudio();
+    this.setMuted(!this.muted);
+    if (!this.muted) {
+      this.playTap();
+    }
+    return this.muted;
+  }
+
+  public getCustomSlots(): CustomAudioSlotMeta[] {
+    return CUSTOM_AUDIO_SLOT_DEFS.map((def) => ({
+      ...def,
+      fileName: this.customSlots[def.id]?.fileName,
+      dataUrl: this.customSlots[def.id]?.dataUrl,
+    }));
+  }
+
+  public setCustomMp3(slotId: CustomAudioSlotId, dataUrl: string, fileName: string) {
+    this.customSlots[slotId] = { dataUrl, fileName };
+    this.persistCustomSlots();
+  }
+
+  public clearCustomMp3(slotId: CustomAudioSlotId) {
+    delete this.customSlots[slotId];
+    this.persistCustomSlots();
+  }
+
+  private persistCustomSlots() {
+    try {
+      localStorage.setItem(CUSTOM_MP3_STORAGE_KEY, JSON.stringify(this.customSlots));
+    } catch {
+      // Ignore storage quota overflow gracefully
+    }
+  }
+
+  /**
+   * Immediately halts any currently playing `currentAudio` and cancels pending dialogue timers.
+   */
+  public stopSpeech() {
+    this.speechEpoch += 1;
+    this.pendingTimers.forEach((id) => globalThis.clearTimeout(id));
+    this.pendingTimers.clear();
+
+    if (this.currentAudioCleanup) {
+      try {
+        this.currentAudioCleanup();
+      } catch {
+        // ignore
+      }
+      this.currentAudioCleanup = null;
+    }
+
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.onplaying = null;
+        this.currentAudio.ontimeupdate = null;
+        this.currentAudio.onended = null;
+        this.currentAudio.onerror = null;
+        this.currentAudio.pause();
+        this.currentAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.currentAudio = null;
+    }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+
+    this.setSpeaking(false);
+  }
+
+  public playCustomSlot(slotId: CustomAudioSlotId, onEnded?: () => void): boolean {
+    if (this.muted || typeof window === 'undefined') return false;
+    const entry = this.customSlots[slotId];
+    if (!entry?.dataUrl) return false;
+    this.stopSpeech();
+    const myEpoch = this.speechEpoch;
+    this.setSpeaking(true);
+    this.playManagedAudio(
+      entry.dataUrl,
+      1.0,
+      myEpoch,
+      () => {},
+      () => {
+        this.setSpeaking(false);
+        onEnded?.();
+      },
+      () => {
+        this.setSpeaking(false);
+        onEnded?.();
+      }
+    );
+    return true;
+  }
+
+  private playManagedAudio(
+    url: string,
+    playbackRate: number,
+    myEpoch: number,
+    onPlaying: () => void,
+    onEnded: () => void,
+    onError: () => void
+  ) {
+    if (myEpoch !== this.speechEpoch || typeof window === 'undefined') return;
+
+    // Ensure global currentAudio is stopped before creating new Audio
+    if (this.currentAudioCleanup) {
+      try {
+        this.currentAudioCleanup();
+      } catch {
+        // ignore
+      }
+      this.currentAudioCleanup = null;
+    }
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.onplaying = null;
+        this.currentAudio.ontimeupdate = null;
+        this.currentAudio.onended = null;
+        this.currentAudio.onerror = null;
+        this.currentAudio.pause();
+        this.currentAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.currentAudio = null;
+    }
+
+    try {
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      audio.volume = DIALOGUE_VOLUME;
+      audio.playbackRate = playbackRate;
+      this.currentAudio = audio;
+
+      let endedOrErrored = false;
+      let startedPlaying = false;
+      let fadeOutStarted = false;
+      let volumeRafId: number | null = null;
+      let loadStallTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+      let voiceGainNode: GainNode | null = null;
+      let sourceNode: MediaElementAudioSourceNode | null = null;
+      let warmFilter: BiquadFilterNode | null = null;
+      let normalizer: DynamicsCompressorNode | null = null;
+
+      // Same-origin blob:/data: streams can be cleanly normalized & soft-faded via Web Audio
+      const canUseWebAudioGraph =
+        (url.startsWith('blob:') || url.startsWith('data:')) &&
+        this.ctx !== null &&
+        this.ctx.state === 'running';
+
+      if (canUseWebAudioGraph && this.ctx) {
+        try {
+          const ctx = this.ctx;
+          sourceNode = ctx.createMediaElementSource(audio);
+
+          // Gentle 7.5kHz warmth lowpass removes harsh neural sibilance
+          warmFilter = ctx.createBiquadFilter();
+          warmFilter.type = 'lowpass';
+          warmFilter.frequency.setValueAtTime(7500, ctx.currentTime);
+          warmFilter.Q.value = 0.6;
+
+          // Clean audio normalization so peaks never clip or sound harsh
+          normalizer = ctx.createDynamicsCompressor();
+          normalizer.threshold.setValueAtTime(-20, ctx.currentTime);
+          normalizer.knee.setValueAtTime(18, ctx.currentTime);
+          normalizer.ratio.setValueAtTime(3.2, ctx.currentTime);
+          normalizer.attack.setValueAtTime(0.004, ctx.currentTime);
+          normalizer.release.setValueAtTime(0.14, ctx.currentTime);
+
+          voiceGainNode = ctx.createGain();
+          voiceGainNode.gain.setValueAtTime(0.001, ctx.currentTime);
+
+          sourceNode.connect(warmFilter);
+          warmFilter.connect(normalizer);
+          normalizer.connect(voiceGainNode);
+          voiceGainNode.connect(ctx.destination);
+        } catch {
+          sourceNode = null;
+          warmFilter = null;
+          normalizer = null;
+          voiceGainNode = null;
+        }
+      }
+
+      const rampElementVolume = (fromVol: number, toVol: number, durationMs: number) => {
+        if (volumeRafId !== null) {
+          cancelAnimationFrame(volumeRafId);
+          volumeRafId = null;
+        }
+        const start = performance.now();
+        audio.volume = fromVol;
+        const tick = (now: number) => {
+          if (endedOrErrored || myEpoch !== this.speechEpoch) return;
+          const t = Math.min(1, (now - start) / durationMs);
+          audio.volume = fromVol + (toVol - fromVol) * t;
+          if (t < 1) {
+            volumeRafId = requestAnimationFrame(tick);
+          } else {
+            volumeRafId = null;
+          }
+        };
+        volumeRafId = requestAnimationFrame(tick);
+      };
+
+      const cleanupAudioNodes = () => {
+        if (loadStallTimer !== null) {
+          globalThis.clearTimeout(loadStallTimer);
+          loadStallTimer = null;
+        }
+        if (volumeRafId !== null) {
+          cancelAnimationFrame(volumeRafId);
+          volumeRafId = null;
+        }
+        try {
+          sourceNode?.disconnect();
+          warmFilter?.disconnect();
+          normalizer?.disconnect();
+          voiceGainNode?.disconnect();
+        } catch {
+          // ignore
+        }
+        sourceNode = null;
+        warmFilter = null;
+        normalizer = null;
+        voiceGainNode = null;
+      };
+
+      this.currentAudioCleanup = cleanupAudioNodes;
+
+      // Guard against remote TTS streams stalling silently without firing onplaying/onerror
+      loadStallTimer = globalThis.setTimeout(() => {
+        if (endedOrErrored || startedPlaying || myEpoch !== this.speechEpoch) return;
+        endedOrErrored = true;
+        cleanupAudioNodes();
+        try {
+          audio.onplaying = null;
+          audio.ontimeupdate = null;
+          audio.onended = null;
+          audio.onerror = null;
+          audio.pause();
+        } catch {
+          // ignore
+        }
+        if (this.currentAudioCleanup === cleanupAudioNodes) {
+          this.currentAudioCleanup = null;
+        }
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+        onError();
+      }, 2600);
+
+      audio.onplaying = () => {
+        if (myEpoch !== this.speechEpoch || endedOrErrored) return;
+        startedPlaying = true;
+        if (loadStallTimer !== null) {
+          globalThis.clearTimeout(loadStallTimer);
+          loadStallTimer = null;
+        }
+        audio.playbackRate = playbackRate;
+        const fadeSec = FADE_DURATION_MS / 1000;
+        if (voiceGainNode && this.ctx) {
+          const now = this.ctx.currentTime;
+          voiceGainNode.gain.cancelScheduledValues(now);
+          voiceGainNode.gain.setValueAtTime(0.001, now);
+          voiceGainNode.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+        } else {
+          rampElementVolume(0, DIALOGUE_VOLUME, FADE_DURATION_MS);
+        }
+        onPlaying();
+      };
+
+      audio.ontimeupdate = () => {
+        if (fadeOutStarted || endedOrErrored || myEpoch !== this.speechEpoch) return;
+        if (!Number.isFinite(audio.duration) || audio.duration <= 0.16) return;
+        const remaining = (audio.duration - audio.currentTime) / Math.max(0.5, playbackRate);
+        if (remaining <= 0.065) {
+          fadeOutStarted = true;
+          const fadeSec = FADE_DURATION_MS / 1000;
+          if (voiceGainNode && this.ctx) {
+            const now = this.ctx.currentTime;
+            voiceGainNode.gain.cancelScheduledValues(now);
+            voiceGainNode.gain.setValueAtTime(voiceGainNode.gain.value, now);
+            voiceGainNode.gain.linearRampToValueAtTime(0.001, now + fadeSec);
+          } else {
+            rampElementVolume(audio.volume, 0, FADE_DURATION_MS);
+          }
+        }
+      };
+
+      audio.onended = () => {
+        if (endedOrErrored) return;
+        endedOrErrored = true;
+        cleanupAudioNodes();
+        if (this.currentAudioCleanup === cleanupAudioNodes) {
+          this.currentAudioCleanup = null;
+        }
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+        if (myEpoch !== this.speechEpoch) return;
+        onEnded();
+      };
+
+      audio.onerror = () => {
+        if (endedOrErrored) return;
+        endedOrErrored = true;
+        cleanupAudioNodes();
+        if (this.currentAudioCleanup === cleanupAudioNodes) {
+          this.currentAudioCleanup = null;
+        }
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+        if (myEpoch !== this.speechEpoch) return;
+        onError();
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          if (endedOrErrored) return;
+          endedOrErrored = true;
+          cleanupAudioNodes();
+          if (this.currentAudioCleanup === cleanupAudioNodes) {
+            this.currentAudioCleanup = null;
+          }
+          if (this.currentAudio === audio) {
+            this.currentAudio = null;
+          }
+          if (myEpoch !== this.speechEpoch) return;
+          onError();
+        });
+      }
+    } catch {
+      if (myEpoch === this.speechEpoch) {
+        onError();
+      }
+    }
+  }
+
+  private resolveProsody(role: VoiceRole, prosody?: VoiceProsody) {
+    const def = DEFAULT_ROLE_PROSODY[role] || DEFAULT_ROLE_PROSODY.adult;
+    return {
+      rate: prosody?.rate || def.rate,
+      pitch: prosody?.pitch || def.pitch,
+    };
+  }
+
+  private buildCacheKey(text: string, role: VoiceRole, prosody?: VoiceProsody): string {
+    const { rate, pitch } = this.resolveProsody(role, prosody);
+    return `${role}|${rate}|${pitch}|${text.trim()}`;
+  }
+
+  private fetchProxyTtsBlobUrl(
+    text: string,
+    role: VoiceRole,
+    prosody?: VoiceProsody
+  ): Promise<string | null> {
+    if (typeof window === 'undefined' || this.proxyUnavailable || !text.trim()) {
+      return Promise.resolve(null);
+    }
+
+    const clean = text.trim();
+    const { rate, pitch } = this.resolveProsody(role, prosody);
+    const cacheKey = this.buildCacheKey(clean, role, { rate, pitch });
+
+    const cached = this.mp3BlobCache.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+
+    const existing = this.inFlightTts.get(cacheKey);
+    if (existing) return existing;
+
+    const controller = new AbortController();
+    const timeoutId = globalThis.setTimeout(() => controller.abort(), 4500);
+
+    const endpoint = `/api/tts?text=${encodeURIComponent(clean)}&role=${encodeURIComponent(
+      role
+    )}&rate=${encodeURIComponent(rate)}&pitch=${encodeURIComponent(pitch)}`;
+
+    const req = fetch(endpoint, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          if (res.status === 404) {
+            this.proxyUnavailable = true;
+          }
+          return null;
+        }
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('audio') && !contentType.includes('octet-stream')) {
+          return null;
+        }
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) return null;
+
+        const blobUrl = URL.createObjectURL(blob);
+        if (this.mp3BlobCache.size >= 140) {
+          const oldestKey = this.mp3BlobCache.keys().next().value;
+          if (oldestKey) {
+            const oldUrl = this.mp3BlobCache.get(oldestKey);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            this.mp3BlobCache.delete(oldestKey);
+          }
+        }
+        this.mp3BlobCache.set(cacheKey, blobUrl);
+        return blobUrl;
+      })
+      .catch(() => null)
+      .finally(() => {
+        globalThis.clearTimeout(timeoutId);
+        this.inFlightTts.delete(cacheKey);
+      });
+
+    this.inFlightTts.set(cacheKey, req);
+    return req;
+  }
+
+  public prefetchBengali(text: string, role: VoiceRole = 'adult', prosody?: VoiceProsody) {
+    if (this.muted || this.proxyUnavailable || typeof window === 'undefined' || !text.trim()) {
+      return;
+    }
+    const chunks = this.splitBengaliChunks(text, 74);
+    for (const chunk of chunks) {
+      void this.fetchProxyTtsBlobUrl(chunk, role, prosody);
+    }
+  }
+
+  private splitBengaliChunks(text: string, maxLen: number = 74): string[] {
+    const clean = text
+      .replace(/\.\.\./g, ', ')
+      .replace(/—/g, ', ')
+      .replace(/([।!?,;]+)(?=[^\s।!?,;])/g, '$1 ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return [];
+    if (clean.length <= maxLen) return [clean];
+
+    const rawClauses = clean.split(/(?<=[।!?,;])\s+/);
+    const clauses: string[] = [];
+
+    for (const raw of rawClauses) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (trimmed.length <= maxLen) {
+        clauses.push(trimmed);
+        continue;
+      }
+      // Split oversized clause along word boundaries so every chunk stays under maxLen
+      const words = trimmed.split(/\s+/);
+      let piece = '';
+      for (const word of words) {
+        if (!word) continue;
+        if (piece && piece.length + 1 + word.length > maxLen) {
+          clauses.push(piece);
+          piece = word;
+        } else {
+          piece = piece ? `${piece} ${word}` : word;
+        }
+      }
+      if (piece) clauses.push(piece);
+    }
+
+    const chunks: string[] = [];
+    let buf = '';
+    for (const clause of clauses) {
+      if (buf && buf.length + 1 + clause.length > maxLen) {
+        chunks.push(buf);
+        buf = clause;
+      } else {
+        buf = buf ? `${buf} ${clause}` : clause;
+      }
+    }
+    if (buf) chunks.push(buf);
+    return chunks;
+  }
+
+  private getDirectTranslateTtsUrl(chunk: string): string {
+    return `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=bn&q=${encodeURIComponent(
+      chunk
+    )}`;
+  }
+
+  /**
+   * Gentle soft comic bubble pop used only if completely offline & all TTS sources fail.
+   */
+  public playBubblePop() {
+    this.playTone(380, 0.065, 'sine', 0.18, 0, 620);
+  }
+
+  /**
+   * Strict Sequential Audio Lock + Sentence Chunking:
+   * - Splits Bengali dialogue > 74 chars at natural punctuation marks (`।`, `!`, `?`, `,`, `...`).
+   * - Plays each chunk sequentially (`onended` triggers the next chunk) so NO word is ever cut off.
+   * - Fires `onFinish()` ONLY after the FINAL chunk completes speaking.
+   */
+  public speakDialogue(
+    text: string,
+    onStart?: () => void,
+    onFinish?: () => void,
+    options?: SpeakDialogueOptions
+  ) {
+    this.unlockAudio();
+    this.stopSpeech();
+
+    const role = options?.role || 'adult';
+    const slot = options?.slot;
+    const prosody = options?.prosody;
+    const pauseMs = options?.pauseMs ?? 120;
+    const myEpoch = this.speechEpoch;
+
+    let started = false;
+    let finished = false;
+    let loadFallbackTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+    const fireStart = () => {
+      if (myEpoch !== this.speechEpoch || started) return;
+      started = true;
+      this.clearTimer(loadFallbackTimer);
+      loadFallbackTimer = null;
+      onStart?.();
+    };
+
+    const onAudioEnd = options?.onAudioEnd;
+
+    const fireFinish = (delayMs: number = pauseMs) => {
+      if (myEpoch !== this.speechEpoch || finished) return;
+      finished = true;
+      this.clearTimer(loadFallbackTimer);
+      loadFallbackTimer = null;
+      fireStart();
+      onAudioEnd?.();
+
+      const complete = () => {
+        if (myEpoch !== this.speechEpoch) return;
+        this.setSpeaking(false);
+        onFinish?.();
+      };
+
+      if (delayMs > 0) {
+        this.scheduleTimer(complete, delayMs);
+      } else {
+        complete();
+      }
+    };
+
+    const chunks = this.splitBengaliChunks(text, 74);
+    if (chunks.length === 0) {
+      fireStart();
+      fireFinish(0);
+      return;
+    }
+
+    this.setSpeaking(true);
+
+    // Muted mode: show bubble immediately and complete cleanly after comfortable reading delay
+    if (this.muted || typeof window === 'undefined') {
+      fireStart();
+      this.scheduleTimer(() => fireFinish(0), 1200);
+      return;
+    }
+
+    // Safety timer (850ms): reveal bubble quickly if audio is still buffering
+    loadFallbackTimer = this.scheduleTimer(() => {
+      fireStart();
+    }, 850);
+
+    // 1. Custom Voice Studio recording / MP3 override
+    const customEntry = slot ? this.customSlots[slot] : undefined;
+    if (customEntry?.dataUrl) {
+      this.playManagedAudio(
+        customEntry.dataUrl,
+        1.0,
+        myEpoch,
+        fireStart,
+        () => fireFinish(pauseMs),
+        () => {
+          this.playBubblePop();
+          fireStart();
+          this.scheduleTimer(() => fireFinish(pauseMs), 1100);
+        }
+      );
+      return;
+    }
+
+    const playChunkOfflineFallback = (isFirstChunk: boolean, onChunkDone: () => void) => {
+      if (myEpoch !== this.speechEpoch) return;
+      if (isFirstChunk) this.playBubblePop();
+      fireStart();
+      this.scheduleTimer(onChunkDone, 850);
+    };
+
+    const playChunkBrowserSynth = (
+      chunkText: string,
+      isFirstChunk: boolean,
+      onChunkDone: () => void
+    ) => {
+      if (
+        myEpoch !== this.speechEpoch ||
+        typeof window === 'undefined' ||
+        !('speechSynthesis' in window) ||
+        typeof SpeechSynthesisUtterance === 'undefined'
+      ) {
+        playChunkOfflineFallback(isFirstChunk, onChunkDone);
+        return;
+      }
+
+      try {
+        const synth = window.speechSynthesis;
+        const voices = synth.getVoices();
+        const bnVoice =
+          voices.find((v) => v.lang.toLowerCase() === 'bn-bd') ||
+          voices.find((v) => v.lang.toLowerCase() === 'bn-in') ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('bn'));
+
+        if (voices.length > 0 && !bnVoice) {
+          playChunkOfflineFallback(isFirstChunk, onChunkDone);
+          return;
+        }
+
+        synth.cancel();
+        const utterance = new SpeechSynthesisUtterance(chunkText);
+        utterance.lang = bnVoice?.lang || 'bn-BD';
+        if (bnVoice) utterance.voice = bnVoice;
+        utterance.rate = 0.9;
+        utterance.volume = DIALOGUE_VOLUME;
+        utterance.pitch =
+          role === 'kid' ? 1.2 : role === 'chadabaz' ? 0.78 : role === 'mama' ? 0.95 : 1.0;
+
+        let settled = false;
+        const maxWaitMs = Math.max(2800, Math.min(5500, chunkText.length * 115));
+        const synthGuardTimer = this.scheduleTimer(() => {
+          if (settled || myEpoch !== this.speechEpoch) return;
+          settled = true;
+          try {
+            synth.cancel();
+          } catch {
+            // ignore
+          }
+          onChunkDone();
+        }, maxWaitMs);
+
+        utterance.onstart = () => {
+          if (myEpoch !== this.speechEpoch || settled) return;
+          fireStart();
+        };
+
+        utterance.onend = () => {
+          if (settled || myEpoch !== this.speechEpoch) return;
+          settled = true;
+          this.clearTimer(synthGuardTimer);
+          onChunkDone();
+        };
+
+        utterance.onerror = () => {
+          if (settled || myEpoch !== this.speechEpoch) return;
+          settled = true;
+          this.clearTimer(synthGuardTimer);
+          playChunkOfflineFallback(isFirstChunk, onChunkDone);
+        };
+
+        synth.speak(utterance);
+        this.scheduleTimer(() => {
+          if (!settled && myEpoch === this.speechEpoch) fireStart();
+        }, 120);
+      } catch {
+        playChunkOfflineFallback(isFirstChunk, onChunkDone);
+      }
+    };
+
+    const playChunkDirectTranslate = (
+      chunkText: string,
+      isFirstChunk: boolean,
+      onChunkDone: () => void
+    ) => {
+      if (myEpoch !== this.speechEpoch) return;
+      this.playManagedAudio(
+        this.getDirectTranslateTtsUrl(chunkText),
+        0.9,
+        myEpoch,
+        fireStart,
+        onChunkDone,
+        () => playChunkBrowserSynth(chunkText, isFirstChunk, onChunkDone)
+      );
+    };
+
+    // 2. Sequential Chunk Playback via /api/tts -> Google Translate TTS -> Browser bn SpeechSynthesis
+    const playChunkAt = (idx: number) => {
+      if (myEpoch !== this.speechEpoch) return;
+      if (idx >= chunks.length) {
+        fireFinish(pauseMs);
+        return;
+      }
+
+      const chunkText = chunks[idx];
+      const nextChunk = chunks[idx + 1];
+      const isFirstChunk = idx === 0;
+      const advance = () => playChunkAt(idx + 1);
+
+      // Prefetch the next chunk immediately while the current chunk prepares/plays
+      if (nextChunk && !this.proxyUnavailable) {
+        void this.fetchProxyTtsBlobUrl(nextChunk, role, prosody);
+      }
+
+      const chunkKey = this.buildCacheKey(chunkText, role, prosody);
+      const cachedBlobUrl = this.mp3BlobCache.get(chunkKey);
+      if (cachedBlobUrl) {
+        this.playManagedAudio(
+          cachedBlobUrl,
+          1.0,
+          myEpoch,
+          fireStart,
+          advance,
+          () => playChunkDirectTranslate(chunkText, isFirstChunk, advance)
+        );
+        return;
+      }
+
+      if (this.proxyUnavailable) {
+        playChunkDirectTranslate(chunkText, isFirstChunk, advance);
+        return;
+      }
+
+      void this.fetchProxyTtsBlobUrl(chunkText, role, prosody).then((blobUrl) => {
+        if (myEpoch !== this.speechEpoch) return;
+        if (blobUrl) {
+          this.playManagedAudio(
+            blobUrl,
+            1.0,
+            myEpoch,
+            fireStart,
+            advance,
+            () => playChunkDirectTranslate(chunkText, isFirstChunk, advance)
+          );
+        } else {
+          playChunkDirectTranslate(chunkText, isFirstChunk, advance);
+        }
+      });
+    };
+
+    playChunkAt(0);
+  }
+
+  public speakBengali(
+    text: string,
+    role: VoiceRole = 'adult',
+    _interrupt: boolean = true,
+    optionalMp3Slot?: CustomAudioSlotId,
+    onDone?: () => void,
+    prosody?: VoiceProsody
+  ) {
+    this.speakDialogue(text, undefined, onDone, {
+      role,
+      slot: optionalMp3Slot,
+      prosody,
+    });
+  }
+
+  public playSoundTest() {
+    this.unlockAudio();
+    this.setMuted(false);
+    this.playCoinClink(2);
+    this.speakDialogue(
+      'মামার টং দোকানে স্বাগতম! সাউন্ড একদম ঠিক আছে!',
+      undefined,
+      undefined,
+      { role: 'mama' }
+    );
+  }
+
+  public playSirenTest() {
+    this.unlockAudio();
+    this.setMuted(false);
+    this.playPoliceSirenAndWhistle();
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+
+      const compressor = this.ctx.createDynamicsCompressor();
+      const master = this.ctx.createGain();
+      master.gain.value = this.muted ? 0 : 1.0;
+      master.connect(compressor);
+      compressor.connect(this.ctx.destination);
+      this.masterGain = master;
+    }
+    return this.ctx;
+  }
+
+  private getContext(): AudioContext | null {
+    if (this.muted || typeof window === 'undefined') return null;
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    return ctx;
+  }
+
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    return this.masterGain || ctx.destination;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const bufferSize = ctx.sampleRate * 1.2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buffer;
+    return buffer;
+  }
+
+  private playTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    gainPeak: number = 0.24,
+    delay: number = 0,
+    endFreq?: number
+  ) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  public playTap() {
+    this.unlockAudio();
+    this.playTone(540, 0.08, 'triangle', 0.26, 0, 820);
+  }
+
+  public playCartoonBoingShock() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(600, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.48);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(24, now);
+    lfoGain.gain.setValueAtTime(45, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.45, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+
+    osc.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 0.54);
+    lfo.stop(now + 0.54);
+
+    this.playTone(960, 0.09, 'triangle', 0.28, 0.14, 620);
+  }
+
+  public playTeaPour() {
+    if (this.playCustomSlot('tea_pour')) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.exponentialRampToValueAtTime(1750, now + 0.62);
+    filter.Q.value = 3.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    noise.start(now);
+    noise.stop(now + 0.7);
+
+    // Realistic metallic teaspoon clinking against a cup (clink-clink-clink)
+    const clinkOffsets = [0.46, 0.64, 0.82, 1.0];
+    clinkOffsets.forEach((delay, idx) => {
+      const base = 3080 + (idx % 2) * 140;
+      this.playTone(base, 0.13, 'sine', 0.26, delay, base * 0.985);
+      this.playTone(base * 1.52, 0.09, 'triangle', 0.16, delay, base * 1.5);
+    });
+  }
+
+  public playOilSizzle() {
+    if (this.playCustomSlot('oil_sizzle')) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2200, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.3, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    noise.start(now);
+    noise.stop(now + 0.56);
+  }
+
+  /**
+   * Loud, unmistakable two-tone Bangladeshi Police Siren (650Hz <-> 950Hz alternating sweep for 2.5s at 0.85 gain)
+   * followed by a sharp 2800Hz Police Whistle trill!
+   */
+  public playPoliceSirenAndWhistle() {
+    this.unlockAudio();
+    if (this.playCustomSlot('police_siren')) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const sirenOsc = ctx.createOscillator();
+    const sirenHarmonic = ctx.createOscillator();
+    const sirenFilter = ctx.createBiquadFilter();
+    const sirenGain = ctx.createGain();
+
+    sirenOsc.type = 'sawtooth';
+    sirenHarmonic.type = 'triangle';
+    sirenFilter.type = 'lowpass';
+    sirenFilter.frequency.setValueAtTime(2400, now);
+
+    const sirenDuration = 2.5;
+    const stepDur = 0.25;
+    sirenOsc.frequency.setValueAtTime(650, now);
+    sirenHarmonic.frequency.setValueAtTime(650 * 1.5, now);
+
+    for (let i = 0; i < 10; i++) {
+      const tEnd = now + (i + 1) * stepDur;
+      const targetFreq = i % 2 === 0 ? 950 : 650;
+      sirenOsc.frequency.linearRampToValueAtTime(targetFreq, tEnd);
+      sirenHarmonic.frequency.linearRampToValueAtTime(targetFreq * 1.5, tEnd);
+    }
+
+    sirenGain.gain.setValueAtTime(0.001, now);
+    sirenGain.gain.linearRampToValueAtTime(0.85, now + 0.04);
+    sirenGain.gain.setValueAtTime(0.85, now + sirenDuration - 0.08);
+    sirenGain.gain.exponentialRampToValueAtTime(0.001, now + sirenDuration);
+
+    sirenOsc.connect(sirenFilter);
+    sirenHarmonic.connect(sirenFilter);
+    sirenFilter.connect(sirenGain);
+    sirenGain.connect(out);
+
+    sirenOsc.start(now);
+    sirenHarmonic.start(now);
+    sirenOsc.stop(now + sirenDuration + 0.02);
+    sirenHarmonic.stop(now + sirenDuration + 0.02);
+
+    const whistleStart = now + sirenDuration + 0.05;
+    const whistleDur = 0.65;
+    const whistleOsc = ctx.createOscillator();
+    const peaLfo = ctx.createOscillator();
+    const peaGain = ctx.createGain();
+    const whistleGain = ctx.createGain();
+
+    whistleOsc.type = 'sine';
+    whistleOsc.frequency.setValueAtTime(2800, whistleStart);
+
+    peaLfo.type = 'sine';
+    peaLfo.frequency.setValueAtTime(34, whistleStart);
+    peaGain.gain.setValueAtTime(190, whistleStart);
+    peaLfo.connect(peaGain);
+    peaGain.connect(whistleOsc.frequency);
+
+    whistleGain.gain.setValueAtTime(0.001, whistleStart);
+    whistleGain.gain.linearRampToValueAtTime(0.85, whistleStart + 0.025);
+    whistleGain.gain.setValueAtTime(0.85, whistleStart + whistleDur - 0.08);
+    whistleGain.gain.exponentialRampToValueAtTime(0.001, whistleStart + whistleDur);
+
+    whistleOsc.connect(whistleGain);
+    whistleGain.connect(out);
+
+    whistleOsc.start(whistleStart);
+    peaLfo.start(whistleStart);
+    whistleOsc.stop(whistleStart + whistleDur + 0.02);
+    peaLfo.stop(whistleStart + whistleDur + 0.02);
+  }
+
+  public playChadabazAlert() {
+    this.playTone(175, 0.2, 'sawtooth', 0.24, 0, 130);
+    this.playTone(145, 0.26, 'sawtooth', 0.24, 0.2, 100);
+  }
+
+  public playMischievousSneak() {
+    this.playTone(392, 0.09, 'triangle', 0.22, 0);
+    this.playTone(370, 0.12, 'triangle', 0.22, 0.1);
+  }
+
+  public playGiantSlap() {
+    if (this.playCustomSlot('slap')) {
+      this.playDizzyBirds(0.32);
+      return;
+    }
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1850, now);
+    filter.frequency.exponentialRampToValueAtTime(380, now + 0.18);
+    filter.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.85, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    noise.start(now);
+    noise.stop(now + 0.27);
+
+    this.playTone(195, 0.18, 'sine', 0.65, 0, 48);
+    this.playDizzyBirds(0.22);
+  }
+
+  public playDizzyBirds(startDelay: number = 0) {
+    const chirps = [
+      { t: 0, f1: 1650, f2: 2450 },
+      { t: 0.14, f1: 1850, f2: 2650 },
+      { t: 0.3, f1: 1550, f2: 2300 },
+      { t: 0.44, f1: 1950, f2: 2750 },
+    ];
+    chirps.forEach((c) => {
+      this.playTone(c.f1, 0.09, 'sine', 0.25, startDelay + c.t, c.f2);
+    });
+  }
+
+  public playCoinClink(combo: number = 1) {
+    if (this.playCustomSlot('coin_clink')) return;
+    const boost = Math.min(combo - 1, 6) * 45;
+    this.playTone(1174 + boost, 0.09, 'sine', 0.28, 0);
+    this.playTone(1568 + boost, 0.14, 'triangle', 0.3, 0.06);
+    this.playTone(2093 + boost, 0.18, 'sine', 0.26, 0.12);
+    this.playTone(2637 + boost, 0.22, 'sine', 0.2, 0.18);
+  }
+
+  public playWrongOrder() {
+    this.playTone(250, 0.15, 'sawtooth', 0.22, 0, 150);
+    this.playTone(175, 0.22, 'sawtooth', 0.22, 0.13, 110);
+  }
+
+  public playCupShatter() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Ceramic crack + high-pitched porcelain shards clinking
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3400, now);
+    filter.Q.value = 1.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    noise.start(now);
+    noise.stop(now + 0.26);
+
+    const shards = [
+      { d: 0.01, f: 2450, dur: 0.12 },
+      { d: 0.05, f: 3180, dur: 0.1 },
+      { d: 0.09, f: 1980, dur: 0.14 },
+      { d: 0.14, f: 2820, dur: 0.11 },
+    ];
+    shards.forEach((s) => {
+      this.playTone(s.f, s.dur, 'triangle', 0.22, s.d, s.f * 0.88);
+    });
+    this.playTone(185, 0.22, 'sawtooth', 0.2, 0.02, 95);
+  }
+
+  public playRankUp() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, idx) => {
+      this.playTone(freq, 0.28, 'triangle', 0.24, idx * 0.085);
+    });
+  }
+
+  public playDayComplete() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      this.playTone(freq, 0.24, 'triangle', 0.28, idx * 0.1);
+    });
+  }
+
+  public playRickshawBell() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    // Soft distant double *tring-tring*
+    this.playTone(2350, 0.14, 'sine', 0.055, 0, 2310);
+    this.playTone(3520, 0.1, 'sine', 0.03, 0, 3490);
+    this.playTone(2350, 0.16, 'sine', 0.055, 0.16, 2310);
+    this.playTone(3520, 0.12, 'sine', 0.03, 0.16, 3490);
+  }
+
+  public setStreetAmbience(active: boolean) {
+    this.streetActive = active;
+    if (!active || this.muted) {
+      this.stopStreetAmbienceNodes();
+      return;
+    }
+    this.startStreetAmbienceNodes();
+  }
+
+  public setRainAmbience(active: boolean) {
+    this.rainActive = active;
+    if (!active || this.muted) {
+      this.stopRainAmbienceNodes();
+      return;
+    }
+    this.startRainAmbienceNodes();
+  }
+
+  private createLoopingPinkNoise(ctx: AudioContext): AudioBuffer {
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.03) * 1.4));
+    }
+    return buf;
+  }
+
+  private startStreetAmbienceNodes() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    if (!this.streetHumSource) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.createLoopingPinkNoise(ctx);
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.032, ctx.currentTime + 0.8);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.getOutputNode(ctx));
+      src.start(ctx.currentTime);
+
+      this.streetHumSource = src;
+      this.streetHumGain = gain;
+    }
+
+    if (!this.streetBellTimer) {
+      const scheduleNextBell = () => {
+        const waitMs = 7500 + Math.random() * 6500;
+        this.streetBellTimer = globalThis.setTimeout(() => {
+          this.streetBellTimer = null;
+          if (this.streetActive && !this.muted) {
+            this.playRickshawBell();
+            scheduleNextBell();
+          }
+        }, waitMs);
+      };
+      scheduleNextBell();
+    }
+  }
+
+  private stopStreetAmbienceNodes() {
+    if (this.streetBellTimer) {
+      globalThis.clearTimeout(this.streetBellTimer);
+      this.streetBellTimer = null;
+    }
+    if (this.streetHumSource) {
+      try {
+        this.streetHumSource.stop();
+        this.streetHumSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.streetHumSource = null;
+    }
+    if (this.streetHumGain) {
+      try {
+        this.streetHumGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.streetHumGain = null;
+    }
+  }
+
+  private startRainAmbienceNodes() {
+    const ctx = this.getContext();
+    if (!ctx || this.rainSource) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.createLoopingPinkNoise(ctx);
+    src.loop = true;
+
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(1150, ctx.currentTime);
+    band.Q.value = 0.55;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.085, ctx.currentTime + 0.9);
+
+    src.connect(band);
+    band.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    src.start(ctx.currentTime);
+
+    this.rainSource = src;
+    this.rainGain = gain;
+  }
+
+  private stopRainAmbienceNodes() {
+    if (this.rainSource) {
+      try {
+        this.rainSource.stop();
+        this.rainSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.rainSource = null;
+    }
+    if (this.rainGain) {
+      try {
+        this.rainGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.rainGain = null;
+    }
+  }
+
+  private stopAllAmbienceNodes() {
+    this.stopStreetAmbienceNodes();
+    this.stopRainAmbienceNodes();
+  }
+}
+
+export const soundEngine = new ArcadeSoundEngine();

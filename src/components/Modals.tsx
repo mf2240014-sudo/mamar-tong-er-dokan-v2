@@ -1,0 +1,598 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  X,
+  Trophy,
+  Trash2,
+  BookOpen,
+  ShieldCheck,
+  Info,
+  Volume2,
+  Upload,
+  Play,
+  Mic,
+  Square,
+} from 'lucide-react';
+import { HighScoreEntry } from '../types/game';
+import {
+  CustomAudioSlotId,
+  CustomAudioSlotMeta,
+  soundEngine,
+} from '../utils/sound';
+
+interface HighScoresModalProps {
+  open: boolean;
+  onClose: () => void;
+  scores: HighScoreEntry[];
+  onClear: () => void;
+}
+
+export const HighScoresModal: React.FC<HighScoresModalProps> = ({
+  open,
+  onClose,
+  scores,
+  onClear,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="highscores-title"
+    >
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
+          <div className="flex items-center gap-2.5">
+            <Trophy className="w-5 h-5 text-amber-600" aria-hidden="true" />
+            <h2 id="highscores-title" className="text-lg font-bold">
+              সেরা বিক্রেতার তালিকা · High Scores
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors"
+            aria-label="Close high scores"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 max-h-[62vh] overflow-y-auto">
+          {scores.length === 0 ? (
+            <div className="text-center py-8 text-amber-900/70">
+              <p className="font-semibold text-base">এখনো কোনো রেকর্ড জমা হয়নি!</p>
+              <p className="text-sm mt-1">
+                Play a shift at Mamar Tong Dokan to save your first high score!
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-amber-200 text-amber-900/75 text-xs">
+                    <th className="py-2 pr-3 font-semibold">#</th>
+                    <th className="py-2 pr-3 font-semibold">দোকান / নাম</th>
+                    <th className="py-2 pr-3 font-semibold text-right">মোট আয় (৳)</th>
+                    <th className="py-2 pr-3 font-semibold text-right">সম্মান (⭐)</th>
+                    <th className="py-2 font-semibold text-right">কম্বো</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-amber-100">
+                  {scores.map((entry, idx) => (
+                    <tr key={entry.id} className="hover:bg-amber-50/60">
+                      <td className="py-2.5 pr-3 font-mono tabular-nums font-bold text-amber-700">
+                        {idx + 1}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <div className="font-medium">{entry.playerName}</div>
+                        {entry.rankTitle && (
+                          <div className="text-[11px] text-amber-900/65">{entry.rankTitle}</div>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono tabular-nums font-bold text-emerald-700">
+                        ৳ {entry.totalTaka.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-amber-800">
+                        ⭐ {(entry.respectPoints ?? entry.dayReached * 25).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 text-right font-mono tabular-nums text-red-700">
+                        {entry.bestCombo}x
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-5 py-3.5 border-t border-amber-200 bg-amber-50/40">
+          {scores.length > 0 ? (
+            <button
+              type="button"
+              onClick={onClear}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:text-red-800 px-3 py-2 rounded-lg hover:bg-red-50 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              মুছুন · Clear
+            </button>
+          ) : (
+            <span className="text-xs text-amber-900/60">LocalStorage Scoreboard</span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+          >
+            বন্ধ করুন · Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface RulesModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const RulesModal: React.FC<RulesModalProps> = ({ open, onClose }) => {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rules-title"
+    >
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
+          <div className="flex items-center gap-2.5">
+            <BookOpen className="w-5 h-5 text-amber-600" aria-hidden="true" />
+            <h2 id="rules-title" className="text-lg font-bold">
+              খেলার নিয়ম · How to Play
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors"
+            aria-label="Close rules"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3 text-sm leading-relaxed">
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+            <p className="font-bold text-amber-950">১. এন্ডলেস মোড ও ৩টি চায়ের কাপ জীবন (☕☕☕)</p>
+            <p className="text-xs sm:text-sm text-amber-900/80 mt-0.5">
+              কোনো রাউন্ড লিমিট নাই—একটার পর একটা খদ্দের আসতেই থাকবো! ভুল সিদ্ধান্ত নিলে বা টাইমার (⏱️) শেষ হইয়া গেলে ১টা চায়ের কাপ ভাইঙ্গা যাইবো (💔)। ৩টা কাপ শেষ হইলে গেম ওভার!
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-zinc-100 border border-zinc-300">
+            <p className="font-bold text-zinc-950">২. সমান ধূসর বাটন ও ছদ্মবেশী কিশোর! (🪪)</p>
+            <p className="text-xs sm:text-sm text-zinc-800 mt-0.5">
+              নিচের দুইটা বাটনই একই রঙের—কোনো রঙের হিন্ট নাই! তাই খদ্দেরের কথা মন দিয়া শুনো। স্কুল ড্রেস ছাড়াও ছদ্মবেশী কিশোর ভার্সিটির ছাত্র সাইজা সিগারেট চাইতে পারে—অবশ্যই <strong>&quot;বয়স ও আইডি চেক করো 🪪&quot;</strong> চাপবা!
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
+            <p className="font-bold text-sky-950">৩. হঠাৎ ঝুম বৃষ্টি ও ডাবল বোনাস (🌧️ ২x)</p>
+            <p className="text-xs sm:text-sm text-sky-900/80 mt-0.5">
+              হঠাৎ আকাশ কালা কইরা ঝুম বৃষ্টি নামলে বৃষ্টিভেজা খদ্দেরদের গরম আদা-লেবুর রং চা ও সিঙ্গারা দিয়া পাও <strong>২x ডাবল টাকা বোনাস</strong>!
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200">
+            <p className="font-bold text-red-900">৪. ফাতরা গ্যাং তাড়াও ও চাঁদাবাজকে থাপ্পড়! (✋🚓)</p>
+            <p className="text-xs sm:text-sm text-red-900/80 mt-0.5">
+              ফাতরা পোলাপাইন বাকিতে চাইলে সোজা না বলো, আর চাঁদাবাজ মাস্তান ভয় দেখাইলে স্ক্রিনে সোয়াইপ কইরা অথবা থাপ্পড় বাটনে <strong>ঠাস থাপ্পড় ও ৯৯৯ কল</strong> দিয়া জিতে নাও +৳১০০ ও ⭐১০০ সম্মান!
+            </p>
+          </div>
+        </div>
+
+        <div className="flex justify-end px-5 py-3.5 border-t border-amber-200 bg-amber-50/40">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+          >
+            বুঝছি মামা! · Got It
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface LegalInfoModalProps {
+  mode: 'about' | 'privacy' | 'terms' | null;
+  onClose: () => void;
+}
+
+export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
+  mode,
+  onClose,
+}) => {
+  if (!mode) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="legal-modal-title"
+    >
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden text-[#1F1915]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
+          <div className="flex items-center gap-2.5">
+            {mode === 'privacy' ? (
+              <ShieldCheck className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+            ) : (
+              <Info className="w-5 h-5 text-amber-600" aria-hidden="true" />
+            )}
+            <h2 id="legal-modal-title" className="text-lg font-bold">
+              {mode === 'about' && 'আমাদের সম্পর্কে · About'}
+              {mode === 'privacy' && 'প্রাইভেসি পলিসি · Privacy Policy'}
+              {mode === 'terms' && 'শর্তাবলী · Terms'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 max-h-[60vh] overflow-y-auto text-sm text-[#1F1915]/85 space-y-3 leading-relaxed">
+          {mode === 'about' && (
+            <>
+              <p className="font-bold">মামার ফুচকা ও চা-সিঙ্গারা স্টল (Mamar Tong Dokan)</p>
+              <p>
+                ঢাকার রাস্তার সন্ধ্যার চিরচেনা টং দোকানের পরিবেশে তৈরি একটি 2.5D আর্কেড টাইম-ম্যানেজমেন্ট গেম।
+                মাটির কাপের দুধ চা, গরম তেলের কড়াইয়ে ভাজা সিঙ্গারা-আলু পুরি আর ঝাল ফুচকার মজার জগতে আপনাকে স্বাগতম!
+              </p>
+            </>
+          )}
+          {mode === 'privacy' && (
+            <>
+              <p className="font-semibold">Effective Date: November 2026</p>
+              <p>
+                This game stores your high scores, stall name, and audio mute setting locally inside
+                your browser using <code>localStorage</code>. No personal data is collected or sent
+                to external servers.
+              </p>
+              <p>
+                When hosted with advertising partners (such as Google AdSense), third-party cookies
+                may be used to deliver relevant ads in accordance with standard browser privacy controls.
+              </p>
+            </>
+          )}
+          {mode === 'terms' && (
+            <p>
+              Provided free for casual entertainment. All in-game Taka (৳) currency and Dhaka street
+              stall characters are fictional and for fun gameplay only.
+            </p>
+          )}
+        </div>
+
+        <div className="flex justify-end px-5 py-3.5 border-t border-amber-200 bg-amber-50/40">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+          >
+            বন্ধ করুন · Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface AudioSettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
+  open,
+  onClose,
+}) => {
+  const [slots, setSlots] = useState<CustomAudioSlotMeta[]>(() =>
+    soundEngine.getCustomSlots()
+  );
+  const [recordingSlotId, setRecordingSlotId] = useState<CustomAudioSlotId | null>(null);
+  const [micError, setMicError] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopActiveRecording = () => {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    setRecordingSlotId(null);
+  };
+
+  useEffect(() => {
+    if (!open) {
+      stopActiveRecording();
+      setMicError(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      stopActiveRecording();
+    };
+  }, []);
+
+  if (!open) return null;
+
+  const refresh = () => setSlots(soundEngine.getCustomSlots());
+
+  const handleFileUpload = (slotId: CustomAudioSlotId, file: File | undefined) => {
+    if (!file) return;
+    setMicError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        soundEngine.setCustomMp3(slotId, reader.result, file.name);
+        refresh();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleToggleRecord = async (slotId: CustomAudioSlotId) => {
+    setMicError(null);
+    if (recordingSlotId === slotId) {
+      stopActiveRecording();
+      return;
+    }
+    stopActiveRecording();
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setMicError('এই ব্রাউজারে সরাসরি মাইক রেকর্ডিং সাপোর্ট করছে না; অনুগ্রহ করে MP3 আপলোড করুন।');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        stream.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+        recorderRef.current = null;
+        setRecordingSlotId(null);
+
+        if (blob.size > 0) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              soundEngine.setCustomMp3(slotId, reader.result, 'নিজের ভয়েস রেকর্ডিং');
+              refresh();
+            }
+          };
+          reader.readAsDataURL(blob);
+        }
+      };
+
+      recorder.start();
+      setRecordingSlotId(slotId);
+    } catch {
+      setMicError('মাইক্রোফোন অনুমতি পাওয়া যায়নি। ব্রাউজার সেটিংস থেকে Mic Allow করুন অথবা MP3 আপলোড করুন।');
+      setRecordingSlotId(null);
+    }
+  };
+
+  const handleTestSlot = (slotId: CustomAudioSlotId) => {
+    if (soundEngine.playCustomSlot(slotId)) return;
+    switch (slotId) {
+      case 'slap':
+        soundEngine.playGiantSlap();
+        break;
+      case 'police_siren':
+        soundEngine.playPoliceSirenAndWhistle();
+        break;
+      case 'mama_scold':
+        soundEngine.speakBengali(
+          'মুখ দিয়া এখনো ফিডারের গন্ধ যায় নাই... আর তুই আইছস সিগারেট খাইতে?!',
+          'mama'
+        );
+        break;
+      case 'chadabaz_threat':
+        soundEngine.speakBengali(
+          'অ্যাই মিয়া!... এই গলিতে দোকান চালাইলে... প্রতি সপ্তাহে পাঁচশ টেকা চান্দা দিতে হইবো!',
+          'chadabaz'
+        );
+        break;
+      case 'kid_voice':
+        soundEngine.speakBengali(
+          'মামা... ডানে-বামে কেউ নাই তো?... চুপিচুপি একটা সিগারেট দাও, কেউ দেখবো না... প্রমিস!',
+          'kid'
+        );
+        break;
+      case 'customer_voice':
+        soundEngine.speakBengali(
+          'উফফ মামা... হারা দিন কাম কইরা শরীরটা এক্কেরে ভাইঙ্গা আইছে... কড়া কইরা এক কাপ দুধ চা দাও তো, জানটা জুড়াক!',
+          'adult'
+        );
+        break;
+      case 'tea_pour':
+        soundEngine.playTeaPour();
+        break;
+      case 'oil_sizzle':
+        soundEngine.playOilSizzle();
+        break;
+      case 'coin_clink':
+        soundEngine.playCoinClink(2);
+        break;
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="audio-settings-title"
+    >
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
+          <div className="flex items-center gap-2.5">
+            <Volume2 className="w-5 h-5 text-amber-700" aria-hidden="true" />
+            <h2 id="audio-settings-title" className="text-lg font-bold">
+              ভয়েস স্টুডিও (Record / Upload MP3)
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors"
+            aria-label="Close audio settings"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3">
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              স্বাভাবিক বাংলাদেশি বাংলা ভয়েস ও কমেডি কার্টুন SFX চালু আছে। চাইলে নিচের যেকোনো স্লটে <strong>নিজের ভয়েস রেকর্ড</strong> বা <strong>.MP3</strong> ফাইল সেট করতে পারেন!
+            </span>
+            <button
+              type="button"
+              onClick={() => soundEngine.playSoundTest()}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>টেস্ট ভয়েস · Test Sound</span>
+            </button>
+          </div>
+
+          {micError && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
+              {micError}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {slots.map((slot) => {
+              const isRecordingThis = recordingSlotId === slot.id;
+              return (
+                <div
+                  key={slot.id}
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-amber-200 bg-white"
+                >
+                  <div>
+                    <p className="font-bold text-sm">{slot.labelBn}</p>
+                    <p className="text-xs text-amber-900/70">
+                      {slot.fileName
+                        ? `Custom: ${slot.fileName}`
+                        : `${slot.labelEn} · Bengali Voice / Cartoon SFX`}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleTestSlot(slot.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>শুনুন</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRecord(slot.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        isRecordingThis
+                          ? 'bg-red-600 text-white animate-pulse'
+                          : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200'
+                      }`}
+                    >
+                      {isRecordingThis ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>থামান</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>রেকর্ড</span>
+                        </>
+                      )}
+                    </button>
+
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>MP3</span>
+                      <input
+                        type="file"
+                        accept="audio/mpeg,audio/mp3,audio/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleFileUpload(slot.id, e.target.files?.[0]);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+
+                    {slot.fileName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.clearCustomMp3(slot.id);
+                          refresh();
+                        }}
+                        className="p-1.5 rounded-lg text-red-700 hover:bg-red-50 transition-colors"
+                        aria-label={`Remove custom audio for ${slot.labelEn}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex justify-end px-5 py-3.5 border-t border-amber-200 bg-amber-50/40">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+          >
+            বন্ধ করুন · Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

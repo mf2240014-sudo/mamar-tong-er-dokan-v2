@@ -1,0 +1,2251 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Volume2,
+  VolumeX,
+  Play,
+  Pause,
+  RotateCcw,
+  Trophy,
+  BookOpen,
+  Flame,
+  Hand,
+  Music,
+  CloudRain,
+  Timer,
+  Star,
+} from 'lucide-react';
+import {
+  ActiveCharacter,
+  DecisionButtonDef,
+  DecisionOutcome,
+  EncounterDef,
+  FloatingText,
+  FlyingCoin,
+  GameState,
+  HighScoreEntry,
+  JuiceParticle,
+  MamaMood,
+  Particle,
+  PoliceOfficerEntity,
+  RainDrop,
+  SlapEffect,
+  TrafficVehicle,
+  VoiceProsody,
+} from './types/game';
+import {
+  DAILY_LESSONS,
+  getRankForRespect,
+  pickEndlessEncounter,
+} from './data/menu';
+import { CustomAudioSlotId, VoiceRole, soundEngine } from './utils/sound';
+import {
+  clearHighScores,
+  getSavedPlayerName,
+  loadHighScores,
+  saveHighScore,
+  savePlayerName,
+} from './utils/storage';
+import { SceneRenderResult, renderFaceToFaceScene } from './utils/canvasRenderer';
+import {
+  AudioSettingsModal,
+  HighScoresModal,
+  LegalInfoModal,
+  RulesModal,
+} from './components/Modals';
+import { TongNewspaperCard } from './components/TongNewspaperCard';
+
+const MAX_LIVES = 3;
+const ENTER_DURATION_SEC = 0.25;
+const DECISION_TIMER_SEC = 5.5;
+const REACTION_HOLD_SEC = 1.1;
+const EXIT_DURATION_SEC = 0.35;
+
+function getVoiceRole(encounter: EncounterDef): VoiceRole {
+  if (encounter.category === 'chadabaz') return 'chadabaz';
+  if (encounter.category === 'underage_cigarette' || encounter.category === 'disguised_underage') {
+    return 'kid';
+  }
+  return 'adult';
+}
+
+function getInitialMp3Slot(encounter: EncounterDef): CustomAudioSlotId | undefined {
+  if (encounter.category === 'chadabaz') return 'chadabaz_threat';
+  if (encounter.category === 'underage_cigarette') return 'kid_voice';
+  if (
+    encounter.category === 'good_customer' ||
+    encounter.category === 'rain_customer' ||
+    encounter.category === 'good_blogger'
+  ) {
+    return 'customer_voice';
+  }
+  return undefined;
+}
+
+function getDecisionTimeLimit(_totalTaka: number, _encounterNum: number): number {
+  return DECISION_TIMER_SEC;
+}
+
+interface WorldRuntime {
+  width: number;
+  height: number;
+  timeSec: number;
+  character: ActiveCharacter | null;
+  policeOfficer: PoliceOfficerEntity;
+  slapEffect: SlapEffect;
+  screenShakeTimer: number;
+  mamaShoutText: string | null;
+  mamaShoutTimer: number;
+  mamaMood: MamaMood;
+  moralToastText: string | null;
+  moralToastTimer: number;
+  particles: Particle[];
+  juiceParticles: JuiceParticle[];
+  coins: FlyingCoin[];
+  floatingTexts: FloatingText[];
+  traffic: TrafficVehicle[];
+  trafficSpawnTimer: number;
+  steamTimer: number;
+  dustTrailTimer: number;
+  advancePending: boolean;
+  isRaining: boolean;
+  rainDrops: RainDrop[];
+  lightningFlash: number;
+  lightningCooldown: number;
+  chadabazSeq: {
+    active: boolean;
+    step: 1 | 2 | 3;
+    stepElapsed: number;
+    stepAudioDone: boolean;
+    charRef: ActiveCharacter | null;
+  };
+}
+
+function createRainDrops(width: number, height: number, count: number = 95): RainDrop[] {
+  const drops: RainDrop[] = [];
+  for (let i = 0; i < count; i++) {
+    drops.push({
+      x: Math.random() * (width + 120),
+      y: Math.random() * height,
+      len: 14 + Math.random() * 14,
+      speed: 520 + Math.random() * 240,
+      alpha: 0.35 + Math.random() * 0.35,
+    });
+  }
+  return drops;
+}
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const timerBarRef = useRef<HTMLDivElement | null>(null);
+
+  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
+  const [isMuted, setIsMuted] = useState<boolean>(() => soundEngine.isMuted());
+  const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
+  const [highScores, setHighScores] = useState<HighScoreEntry[]>(() => loadHighScores());
+
+  const [lives, setLives] = useState(MAX_LIVES);
+  const [totalTaka, setTotalTaka] = useState(0);
+  const [respectPoints, setRespectPoints] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [bestCombo, setBestCombo] = useState(0);
+  const [servedTotal, setServedTotal] = useState(0);
+  const [encounterIdx, setEncounterIdx] = useState(0);
+  const [isRaining, setIsRaining] = useState(false);
+  const [rankUpBanner, setRankUpBanner] = useState<string | null>(null);
+
+  const [activeButtons, setActiveButtons] = useState<[DecisionButtonDef, DecisionButtonDef] | null>(null);
+  const [isChadabazStage, setIsChadabazStage] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(() => soundEngine.isSpeaking());
+  const [timerDisplaySec, setTimerDisplaySec] = useState<number>(DECISION_TIMER_SEC);
+  const [timerUrgent, setTimerUrgent] = useState<boolean>(false);
+
+  const [runLessons, setRunLessons] = useState<string[]>([]);
+  const [runHighlights, setRunHighlights] = useState({
+    slappedChadabaz: false,
+    paidChadabaz: false,
+    caughtDisguisedKid: false,
+    reviewedByGoodBlogger: false,
+  });
+
+  const [showHighScores, setShowHighScores] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [showAudioModal, setShowAudioModal] = useState(false);
+  const [legalModal, setLegalModal] = useState<'about' | 'privacy' | 'terms' | null>(null);
+  const [hoveringBubble, setHoveringBubble] = useState(false);
+
+  const gameStateRef = useRef<GameState>('TITLE_MENU');
+  const isSpeakingRef = useRef<boolean>(soundEngine.isSpeaking());
+  const activeButtonsRef = useRef<[DecisionButtonDef, DecisionButtonDef] | null>(null);
+
+  const livesRef = useRef(MAX_LIVES);
+  const encounterIdxRef = useRef(0);
+  const lastEncounterIdRef = useRef<string | null>(null);
+  const rainRoundsLeftRef = useRef(0);
+  const nextRainInRef = useRef(5);
+
+  const totalTakaRef = useRef(0);
+  const respectPointsRef = useRef(0);
+  const comboRef = useRef(0);
+  const bestComboRef = useRef(0);
+  const servedTotalRef = useRef(0);
+  const scoreSavedRef = useRef(false);
+
+  const decisionTimeLeftRef = useRef(DECISION_TIMER_SEC);
+  const decisionTimeMaxRef = useRef(DECISION_TIMER_SEC);
+  const lastTimerDisplayedRef = useRef(DECISION_TIMER_SEC);
+
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const bubbleHitRef = useRef<SceneRenderResult>({ bubbleRect: null, replayBtnRect: null });
+
+  const worldRef = useRef<WorldRuntime>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 720,
+    timeSec: 0,
+    character: null,
+    policeOfficer: {
+      active: false,
+      x: 0,
+      y: 0,
+      targetX: 0,
+      phase: 'rushing_in',
+      walkPhase: 0,
+      shoutTimer: 0,
+      shoutVisible: false,
+    },
+    slapEffect: {
+      active: false,
+      targetX: 0,
+      targetY: 0,
+      progress: 0,
+      direction: 1,
+    },
+    screenShakeTimer: 0,
+    mamaShoutText: null,
+    mamaShoutTimer: 0,
+    mamaMood: 'cheerful',
+    moralToastText: null,
+    moralToastTimer: 0,
+    particles: [],
+    juiceParticles: [],
+    coins: [],
+    floatingTexts: [],
+    traffic: [
+      {
+        id: 'init-r-1',
+        kind: 'rickshaw',
+        x: 180,
+        y: 260,
+        speed: 55,
+        direction: 1,
+        colorPrimary: '#EF4444',
+        colorAccent: '#FACC15',
+        wheelPhase: 0,
+      },
+    ],
+    trafficSpawnTimer: 2.2,
+    steamTimer: 0,
+    dustTrailTimer: 0,
+    advancePending: false,
+    isRaining: false,
+    rainDrops: [],
+    lightningFlash: 0,
+    lightningCooldown: 4,
+    chadabazSeq: {
+      active: false,
+      step: 1,
+      stepElapsed: 0,
+      stepAudioDone: false,
+      charRef: null,
+    },
+  });
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+    if (gameState === 'PLAYING') {
+      soundEngine.setStreetAmbience(true);
+      soundEngine.setRainAmbience(worldRef.current.isRaining);
+    } else {
+      soundEngine.setStreetAmbience(false);
+      soundEngine.setRainAmbience(false);
+    }
+  }, [gameState]);
+
+  useEffect(() => {
+    activeButtonsRef.current = activeButtons;
+  }, [activeButtons]);
+
+  const currentRank = getRankForRespect(respectPoints);
+  const topSavedScore = highScores.length > 0 ? highScores[0].totalTaka : 0;
+  const displayBestScore = Math.max(topSavedScore, totalTaka);
+
+  const persistCurrentRun = useCallback(() => {
+    if (totalTakaRef.current <= 0 || scoreSavedRef.current) return;
+    scoreSavedRef.current = true;
+    const rank = getRankForRespect(respectPointsRef.current);
+    const updated = saveHighScore({
+      playerName: playerName.trim() || 'মামার স্পেশাল',
+      totalTaka: totalTakaRef.current,
+      respectPoints: respectPointsRef.current,
+      rankTitle: rank.titleBn,
+      dayReached: Math.max(1, Math.ceil((encounterIdxRef.current + 1) / 6)),
+      bestCombo: bestComboRef.current,
+      servedCount: servedTotalRef.current,
+    });
+    setHighScores(updated);
+  }, [playerName]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      persistCurrentRun();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [persistCurrentRun]);
+
+  useEffect(() => {
+    const unsubscribe = soundEngine.onSpeakingChange((speaking) => {
+      isSpeakingRef.current = speaking;
+      setIsSpeaking(speaking);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const unlockOnGesture = () => {
+      soundEngine.unlockAudio();
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
+    };
+  }, []);
+
+  const addFloatingText = useCallback(
+    (x: number, y: number, text: string, color: string, subtext?: string) => {
+      worldRef.current.floatingTexts.push({
+        id: `${Date.now()}-${Math.random()}`,
+        x,
+        y,
+        text,
+        subtext,
+        color,
+        life: 1.65,
+        maxLife: 1.65,
+      });
+    },
+    []
+  );
+
+  const spawnFlyingCoins = useCallback((startX: number, startY: number, count: number) => {
+    const w = worldRef.current.width;
+    const targetX = Math.min(w * 0.65, Math.max(200, w * 0.52));
+    const targetY = 30;
+    for (let i = 0; i < count; i++) {
+      worldRef.current.coins.push({
+        id: `${Date.now()}-${i}-${Math.random()}`,
+        startX: startX + (Math.random() - 0.5) * 40,
+        startY: startY + (Math.random() - 0.5) * 20,
+        targetX,
+        targetY,
+        progress: -i * 0.08,
+      });
+    }
+  }, []);
+
+  const spawnServeJuice = useCallback((x: number, counterTopY: number) => {
+    const list = worldRef.current.juiceParticles;
+    // Floating red hearts
+    for (let i = 0; i < 8; i++) {
+      const life = 0.95 + Math.random() * 0.45;
+      list.push({
+        kind: 'heart',
+        x: x + (Math.random() - 0.5) * 90,
+        y: counterTopY - 60 - Math.random() * 65,
+        vx: (Math.random() - 0.5) * 44,
+        vy: -75 - Math.random() * 55,
+        gravity: -18,
+        size: 9 + Math.random() * 6,
+        rotation: (Math.random() - 0.5) * 0.4,
+        vRot: (Math.random() - 0.5) * 1.4,
+        life,
+        maxLife: life,
+        color: i % 2 === 0 ? '#EF4444' : '#F43F5E',
+      });
+    }
+    // Golden steam swirls rising from hot cup/plate
+    for (let i = 0; i < 10; i++) {
+      const life = 0.9 + Math.random() * 0.45;
+      list.push({
+        kind: 'golden_steam',
+        x: x + 28 + (Math.random() - 0.5) * 34,
+        y: counterTopY - 28 - Math.random() * 18,
+        vx: (Math.random() - 0.5) * 26,
+        vy: -65 - Math.random() * 45,
+        gravity: -12,
+        size: 11 + Math.random() * 8,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 2.5,
+        life,
+        maxLife: life,
+        color: i % 2 === 0 ? '#FACC15' : '#FDE047',
+      });
+    }
+  }, []);
+
+  const spawnScoldPanicJuice = useCallback(
+    (x: number, faceY: number, counterTopY: number, isGang: boolean) => {
+      const list = worldRef.current.juiceParticles;
+      // Comic blue sweat drops flying off their head
+      const sweatCount = isGang ? 12 : 9;
+      for (let i = 0; i < sweatCount; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const life = 0.75 + Math.random() * 0.35;
+        list.push({
+          kind: 'sweat_drop',
+          x: x + side * (22 + Math.random() * 24),
+          y: faceY - 12 + (Math.random() - 0.5) * 22,
+          vx: side * (65 + Math.random() * 95),
+          vy: -135 - Math.random() * 95,
+          gravity: 440,
+          size: 7 + Math.random() * 4,
+          rotation: side * 0.45,
+          vRot: side * 1.6,
+          life,
+          maxLife: life,
+          color: i % 3 === 0 ? '#7DD3FC' : '#38BDF8',
+        });
+      }
+      // Initial comic dust puffs around feet as they flinch to run
+      for (let i = 0; i < 7; i++) {
+        const life = 0.55 + Math.random() * 0.3;
+        list.push({
+          kind: 'dust_cloud',
+          x: x - 18 - Math.random() * 34,
+          y: counterTopY - 6 + (Math.random() - 0.5) * 14,
+          vx: -50 - Math.random() * 70,
+          vy: -20 - Math.random() * 35,
+          gravity: -10,
+          size: 10 + Math.random() * 10,
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 2,
+          life,
+          maxLife: life,
+          color: '#F1F5F9',
+        });
+      }
+    },
+    []
+  );
+
+  const spawnChadabazFireworks = useCallback((x: number, faceY: number) => {
+    const list = worldRef.current.juiceParticles;
+    // Golden coin fireworks bursting upward & outward
+    for (let i = 0; i < 16; i++) {
+      const angle = -Math.PI * 0.88 + (i / 15) * Math.PI * 0.76 + (Math.random() - 0.5) * 0.14;
+      const speed = 180 + Math.random() * 165;
+      const life = 1.0 + Math.random() * 0.4;
+      list.push({
+        kind: 'firework_coin',
+        x: x + (Math.random() - 0.5) * 32,
+        y: faceY - 10,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 40,
+        gravity: 390,
+        size: 9 + Math.random() * 4,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() > 0.5 ? 1 : -1) * (6 + Math.random() * 6),
+        life,
+        maxLife: life,
+        color: '#FACC15',
+      });
+    }
+    // Sparkly star burst
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
+      const speed = 130 + Math.random() * 150;
+      const life = 0.75 + Math.random() * 0.35;
+      list.push({
+        kind: 'spark_star',
+        x,
+        y: faceY - 12,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 40,
+        gravity: 210,
+        size: 7 + Math.random() * 5,
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 7,
+        life,
+        maxLife: life,
+        color: i % 2 === 0 ? '#FEF08A' : '#FB923C',
+      });
+    }
+  }, []);
+
+  const resetDecisionTimer = useCallback(
+    (encounterNumber: number, customLimit?: number) => {
+      const maxSec = customLimit ?? getDecisionTimeLimit(totalTakaRef.current, encounterNumber);
+      decisionTimeMaxRef.current = maxSec;
+      decisionTimeLeftRef.current = maxSec;
+      lastTimerDisplayedRef.current = maxSec;
+      setTimerDisplaySec(maxSec);
+      setTimerUrgent(false);
+      if (timerBarRef.current) {
+        timerBarRef.current.style.transform = 'scaleX(1)';
+      }
+    },
+    []
+  );
+
+  const triggerGameOver = useCallback(() => {
+    worldRef.current.character = null;
+    worldRef.current.policeOfficer.active = false;
+    worldRef.current.chadabazSeq.active = false;
+    worldRef.current.chadabazSeq.charRef = null;
+    setActiveButtons(null);
+    setIsChadabazStage(false);
+    soundEngine.stopSpeech();
+    soundEngine.setRainAmbience(false);
+    soundEngine.setStreetAmbience(false);
+    persistCurrentRun();
+    setGameState('GAME_OVER');
+    gameStateRef.current = 'GAME_OVER';
+  }, [persistCurrentRun]);
+
+  const spawnEncounterAt = useCallback(
+    (idx: number) => {
+      if (livesRef.current <= 0) {
+        triggerGameOver();
+        return;
+      }
+
+      const w = worldRef.current;
+
+      // Handle Periodic Monsoon Rain Event transitions
+      let rainJustStarted = false;
+      if (w.isRaining) {
+        rainRoundsLeftRef.current -= 1;
+        if (rainRoundsLeftRef.current <= 0) {
+          w.isRaining = false;
+          w.rainDrops = [];
+          setIsRaining(false);
+          soundEngine.setRainAmbience(false);
+          nextRainInRef.current = 4 + Math.floor(Math.random() * 3);
+          addFloatingText(w.width / 2, 130, '☀️ বৃষ্টি থামছে!', '#FDE68A', 'আকাশ পরিষ্কার হইছে');
+        }
+      } else {
+        nextRainInRef.current -= 1;
+        if (nextRainInRef.current <= 0) {
+          w.isRaining = true;
+          rainJustStarted = true;
+          rainRoundsLeftRef.current = 3;
+          w.rainDrops = createRainDrops(w.width, w.height, 100);
+          w.lightningFlash = 0.28;
+          setIsRaining(true);
+          soundEngine.setRainAmbience(true);
+          addFloatingText(
+            w.width / 2,
+            130,
+            '🌧️ হঠাৎ ঝুম বৃষ্টি!',
+            '#7DD3FC',
+            'বৃষ্টিভেজা খদ্দেরে ২x ডাবল বোনাস!'
+          );
+        }
+      }
+
+      const encounter = pickEndlessEncounter(
+        idx,
+        w.isRaining,
+        rainJustStarted,
+        lastEncounterIdRef.current
+      );
+      lastEncounterIdRef.current = encounter.id;
+
+      encounterIdxRef.current = idx;
+      setEncounterIdx(idx);
+      setActiveButtons(null);
+      setIsChadabazStage(false);
+      resetDecisionTimer(idx);
+
+      w.policeOfficer.active = false;
+      w.policeOfficer.shoutVisible = false;
+      w.slapEffect.active = false;
+      w.mamaShoutText = null;
+      w.mamaShoutTimer = 0;
+      w.advancePending = false;
+      w.chadabazSeq.active = false;
+      w.chadabazSeq.charRef = null;
+
+      const char: ActiveCharacter = {
+        uid: `${Date.now()}-${idx}`,
+        encounter,
+        x: -110,
+        y: 0,
+        targetX: w.width / 2,
+        phase: 'walking_in',
+        stage: 1,
+        walkPhase: 0,
+        blinkTimer: 2 + Math.random() * 2,
+        isBlinking: false,
+        talkingTimer: 12,
+        bubbleVisible: true,
+        speechBn: encounter.initialSpeechBn,
+        expression:
+          encounter.initialExpression ||
+          (encounter.category === 'underage_cigarette'
+            ? 'nervous'
+            : encounter.category === 'chadabaz'
+            ? 'evil_smirk'
+            : 'neutral'),
+        showIdCard: false,
+        showFoodProp: null,
+        isRainSoaked:
+          encounter.category === 'rain_customer' ||
+          (w.isRaining && encounter.category === 'good_customer'),
+        slapRecoil: 0,
+        popOutEyes: false,
+        scaredRun: false,
+        reactionTimer: 0,
+        enterElapsed: 0,
+        exitElapsed: 0,
+        exitStartX: w.width / 2,
+        screenTimeSec: 0,
+      };
+
+      w.character = char;
+
+      if (encounter.category === 'chadabaz') {
+        soundEngine.playChadabazAlert();
+      } else if (
+        encounter.category === 'underage_cigarette' ||
+        encounter.category === 'disguised_underage'
+      ) {
+        soundEngine.playMischievousSneak();
+      }
+
+      // Immediately speak customer's funny Dhakaiya line out loud & show comic bubble as they appear!
+      const role = getVoiceRole(encounter);
+      soundEngine.speakDialogue(
+        char.speechBn,
+        () => {
+          if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+          char.bubbleVisible = true;
+          char.talkingTimer = 14;
+        },
+        undefined,
+        {
+          role,
+          slot: getInitialMp3Slot(encounter),
+          prosody: encounter.initialVoice,
+          pauseMs: 80,
+          onAudioEnd: () => {
+            if (w.character === char) {
+              char.talkingTimer = 0;
+            }
+          },
+        }
+      );
+
+      // Prefetch stage 2 & Mama's reaction lines so every tap plays instantaneously
+      if (encounter.stage2SpeechBn) {
+        soundEngine.prefetchBengali(encounter.stage2SpeechBn, role, encounter.stage2Voice);
+      }
+      if (encounter.mamaCheerfulBn) {
+        soundEngine.prefetchBengali(encounter.mamaCheerfulBn, 'mama', encounter.mamaCheerfulVoice);
+      }
+      if (encounter.mamaActionShoutBn) {
+        soundEngine.prefetchBengali(encounter.mamaActionShoutBn, 'mama', encounter.mamaShoutVoice);
+      }
+      if (encounter.mamaAskAgeBn) {
+        soundEngine.prefetchBengali(encounter.mamaAskAgeBn, 'mama', encounter.mamaAskVoice);
+      }
+      if (encounter.category === 'chadabaz') {
+        soundEngine.prefetchBengali('চল থানায় চল হিরো!', 'police', {
+          rate: '-10%',
+          pitch: '-5Hz',
+        });
+        soundEngine.prefetchBengali(
+          encounter.successReactionBn,
+          'chadabaz',
+          encounter.successVoice
+        );
+      }
+    },
+    [addFloatingText, resetDecisionTimer, triggerGameOver]
+  );
+
+  const startEndlessGame = useCallback(() => {
+    soundEngine.unlockAudio();
+    soundEngine.stopSpeech();
+    soundEngine.playTap();
+
+    scoreSavedRef.current = false;
+    livesRef.current = MAX_LIVES;
+    totalTakaRef.current = 0;
+    respectPointsRef.current = 0;
+    comboRef.current = 0;
+    bestComboRef.current = 0;
+    servedTotalRef.current = 0;
+    lastEncounterIdRef.current = null;
+    rainRoundsLeftRef.current = 0;
+    nextRainInRef.current = 5;
+
+    setLives(MAX_LIVES);
+    setTotalTaka(0);
+    setRespectPoints(0);
+    setCombo(0);
+    setBestCombo(0);
+    setServedTotal(0);
+    setIsRaining(false);
+    setRankUpBanner(null);
+    setRunLessons([]);
+    setRunHighlights({
+      slappedChadabaz: false,
+      paidChadabaz: false,
+      caughtDisguisedKid: false,
+      reviewedByGoodBlogger: false,
+    });
+
+    const w = worldRef.current;
+    w.floatingTexts = [];
+    w.coins = [];
+    w.juiceParticles = [];
+    w.dustTrailTimer = 0;
+    w.moralToastText = null;
+    w.moralToastTimer = 0;
+    w.isRaining = false;
+    w.rainDrops = [];
+    w.lightningFlash = 0;
+
+    setGameState('PLAYING');
+    gameStateRef.current = 'PLAYING';
+    soundEngine.setStreetAmbience(true);
+    soundEngine.setRainAmbience(false);
+
+    // Preload clear 0.90x exclamations for smooth reactions
+    soundEngine.prefetchBengali('সেরা!', 'mama', { rate: '-10%', pitch: '+2Hz' });
+    soundEngine.prefetchBengali('ভাগ!', 'mama', { rate: '-10%', pitch: '-1Hz' });
+    soundEngine.prefetchBengali('ফুট!', 'mama', { rate: '-10%', pitch: '-2Hz' });
+    soundEngine.prefetchBengali('ঠাস!', 'mama', { rate: '-10%', pitch: '+0Hz' });
+    soundEngine.prefetchBengali('হায় হায়!', 'mama', { rate: '-10%', pitch: '-2Hz' });
+    soundEngine.prefetchBengali('সময় শ্যাষ!', 'mama', { rate: '-10%', pitch: '-1Hz' });
+
+    spawnEncounterAt(0);
+  }, [spawnEncounterAt]);
+
+  const awardSuccess = useCallback(
+    (baseTaka: number, baseRespect: number, label: string, coinX: number, coinY: number) => {
+      const nextCombo = comboRef.current + 1;
+      comboRef.current = nextCombo;
+      setCombo(nextCombo);
+
+      if (nextCombo > bestComboRef.current) {
+        bestComboRef.current = nextCombo;
+        setBestCombo(nextCombo);
+      }
+
+      const comboBonus = baseTaka > 0 && nextCombo >= 2 ? (nextCombo - 1) * 5 : 0;
+      const earnedTaka = baseTaka > 0 ? baseTaka + comboBonus : 0;
+
+      if (earnedTaka > 0) {
+        totalTakaRef.current += earnedTaka;
+        setTotalTaka(totalTakaRef.current);
+      }
+
+      const prevRank = getRankForRespect(respectPointsRef.current);
+      respectPointsRef.current += baseRespect;
+      setRespectPoints(respectPointsRef.current);
+      const nextRank = getRankForRespect(respectPointsRef.current);
+
+      if (nextRank.minRespect > prevRank.minRespect) {
+        soundEngine.playRankUp();
+        setRankUpBanner(`🎉 র‍্যাঙ্ক আপ! নতুন পদবি: ${nextRank.titleBn}`);
+        window.setTimeout(() => {
+          setRankUpBanner((curr) =>
+            curr?.includes(nextRank.titleBn) ? null : curr
+          );
+        }, 3600);
+      }
+
+      servedTotalRef.current += 1;
+      setServedTotal(servedTotalRef.current);
+
+      soundEngine.playCoinClink(nextCombo);
+      if (earnedTaka > 0) {
+        spawnFlyingCoins(coinX, coinY, Math.min(7, Math.max(3, Math.round(earnedTaka / 20))));
+      }
+      addFloatingText(
+        coinX,
+        coinY - 120,
+        earnedTaka > 0 ? `+৳${earnedTaka}  ⭐+${baseRespect}` : `⭐+${baseRespect}`,
+        '#4ADE80',
+        nextCombo >= 2 ? `${label} · 🔥 ${nextCombo}x কম্বো` : label
+      );
+    },
+    [addFloatingText, spawnFlyingCoins]
+  );
+
+  const loseLifeAndPenalize = useCallback(
+    (takaPenalty: number, reasonLabel: string, x: number, y: number) => {
+      comboRef.current = 0;
+      setCombo(0);
+
+      const actualLoss = Math.min(totalTakaRef.current, takaPenalty);
+      totalTakaRef.current = Math.max(0, totalTakaRef.current - actualLoss);
+      setTotalTaka(totalTakaRef.current);
+
+      respectPointsRef.current = Math.max(0, respectPointsRef.current - 25);
+      setRespectPoints(respectPointsRef.current);
+
+      const nextLives = Math.max(0, livesRef.current - 1);
+      livesRef.current = nextLives;
+      setLives(nextLives);
+
+      worldRef.current.screenShakeTimer = 0.45;
+      soundEngine.playCupShatter();
+
+      addFloatingText(
+        x,
+        y - 125,
+        `💔 কাপ ভাঙলো!${actualLoss > 0 ? ` (-৳${actualLoss})` : ''}`,
+        '#F87171',
+        reasonLabel
+      );
+    },
+    [addFloatingText]
+  );
+
+  const recordLesson = useCallback((lesson: string) => {
+    setRunLessons((prev) => (prev.includes(lesson) ? prev : [...prev, lesson]));
+    worldRef.current.moralToastText = lesson;
+    worldRef.current.moralToastTimer = 3.2;
+  }, []);
+
+  const handleDecision = useCallback(
+    (outcome: DecisionOutcome, swipeDir: 1 | -1 = 1) => {
+      const w = worldRef.current;
+      const char = w.character;
+      if (!char || char.phase !== 'interacting' || gameStateRef.current !== 'PLAYING') {
+        return;
+      }
+
+      const enc = char.encounter;
+      const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+      const charScale = Math.min(2.35, Math.max(1.65, w.height / 340));
+      const faceY = counterTopY - 82 * charScale;
+
+      setActiveButtons(null);
+      setIsChadabazStage(false);
+      char.bubbleVisible = false;
+      char.talkingTimer = 0;
+
+      if (outcome === 'ask_age') {
+        const isUnderage =
+          enc.category === 'underage_cigarette' || enc.category === 'disguised_underage';
+        const mamaAskLine = enc.mamaAskAgeBn || 'বয়স কি আঠারো হইছে?! আইডি দেখা!';
+        w.mamaMood = 'angry';
+        w.mamaShoutText = mamaAskLine;
+        w.mamaShoutTimer = 2.4;
+
+        if (isUnderage) {
+          soundEngine.playCartoonBoingShock();
+        } else {
+          soundEngine.playTap();
+        }
+
+        char.stage = 2;
+        char.speechBn = enc.stage2SpeechBn || '';
+        char.bubbleVisible = true;
+        char.talkingTimer = 0;
+        if (isUnderage) {
+          char.expression = 'sweating';
+        } else {
+          char.showIdCard = true;
+          char.expression = 'happy';
+        }
+
+        resetDecisionTimer(encounterIdxRef.current, DECISION_TIMER_SEC);
+        setActiveButtons(enc.stage2Buttons || null);
+
+        // Mama speaks his ID-check question out loud first, then customer responds!
+        soundEngine.speakDialogue(
+          mamaAskLine,
+          undefined,
+          () => {
+            if (
+              w.character !== char ||
+              char.phase !== 'interacting' ||
+              gameStateRef.current !== 'PLAYING'
+            ) {
+              return;
+            }
+            soundEngine.speakDialogue(
+              char.speechBn,
+              () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                char.bubbleVisible = true;
+                char.talkingTimer = 14;
+              },
+              undefined,
+              {
+                role: isUnderage ? 'kid' : 'adult',
+                prosody: enc.stage2Voice,
+                pauseMs: 80,
+                onAudioEnd: () => {
+                  if (w.character === char) {
+                    char.talkingTimer = 0;
+                  }
+                },
+              }
+            );
+          },
+          {
+            role: 'mama',
+            prosody: enc.mamaAskVoice || { rate: '-10%', pitch: '-2Hz' },
+            pauseMs: 80,
+          }
+        );
+        return;
+      }
+
+      // Hold character visibly (1100ms+) while Mama speaks his cheerful welcome or angry shout reaction!
+      const beginReactionAndExit = (
+        scaredRun: boolean,
+        mamaMood: MamaMood,
+        shoutBanner: string,
+        reactionBubble: string,
+        mamaSpeakLine: string,
+        mamaProsody: VoiceProsody
+      ) => {
+        char.phase = 'reacting';
+        char.reactionTimer = REACTION_HOLD_SEC;
+        char.scaredRun = scaredRun;
+        char.speechBn = reactionBubble;
+        char.bubbleVisible = true;
+        char.talkingTimer = 0.9;
+
+        w.mamaMood = mamaMood;
+        w.mamaShoutText = shoutBanner;
+        w.mamaShoutTimer = 2.4;
+
+        soundEngine.speakDialogue(mamaSpeakLine, undefined, undefined, {
+          role: 'mama',
+          prosody: mamaProsody,
+          pauseMs: 60,
+        });
+      };
+
+      if (
+        outcome === 'serve_good' ||
+        outcome === 'serve_adult_verified' ||
+        outcome === 'tea_only_adult'
+      ) {
+        const isTeaServe =
+          enc.id.includes('tea') ||
+          enc.id.includes('cha') ||
+          enc.category === 'rain_customer' ||
+          enc.category === 'good_blogger' ||
+          outcome === 'tea_only_adult';
+
+        if (isTeaServe) {
+          soundEngine.playTeaPour();
+        } else {
+          soundEngine.playOilSizzle();
+        }
+
+        if (enc.category === 'good_blogger') {
+          setRunHighlights((prev) => ({ ...prev, reviewedByGoodBlogger: true }));
+        }
+
+        const isDoubleRain =
+          w.isRaining &&
+          (enc.category === 'rain_customer' || enc.category === 'good_customer') &&
+          outcome === 'serve_good';
+
+        const baseTaka = outcome === 'tea_only_adult' ? 30 : enc.rewardTaka;
+        const finalTaka = isDoubleRain ? baseTaka * 2 : baseTaka;
+        const finalRespect = isDoubleRain ? enc.rewardRespect + 15 : enc.rewardRespect;
+        const badge = isDoubleRain
+          ? '🌧️ ২x বৃষ্টি বোনাস!'
+          : enc.category === 'good_blogger'
+          ? '📷 ভাইরাল রিভিউ বোনাস!'
+          : outcome === 'serve_adult_verified'
+          ? '১৮+ যাচাই সঠিক!'
+          : outcome === 'tea_only_adult'
+          ? 'স্বাস্থ্যকর পছন্দ!'
+          : 'দারুণ সেবা!';
+
+        awardSuccess(finalTaka, finalRespect, badge, char.x, counterTopY);
+        char.expression = 'happy';
+        char.showFoodProp = isTeaServe ? 'tea_cup' : 'singara_plate';
+        spawnServeJuice(char.x, counterTopY);
+        recordLesson(enc.moralLessonBn);
+        const mamaCheerful =
+          outcome === 'tea_only_adult'
+            ? 'সিগারেট বাদ, এই নে গরম লাল চা!'
+            : enc.mamaCheerfulBn || 'আয় ভাই, এক্কেরে কড়া দুধ চা দিতাছি!';
+        beginReactionAndExit(
+          false,
+          'cheerful',
+          mamaCheerful,
+          enc.successReactionBn,
+          mamaCheerful,
+          enc.mamaCheerfulVoice || { rate: '-10%', pitch: '+2Hz' }
+        );
+        return;
+      }
+
+      if (outcome === 'scold_underage_good') {
+        if (enc.category === 'disguised_underage') {
+          setRunHighlights((prev) => ({ ...prev, caughtDisguisedKid: true }));
+        }
+        soundEngine.playCartoonBoingShock();
+        char.expression = 'crying';
+        char.popOutEyes = true;
+        awardSuccess(
+          enc.rewardTaka,
+          enc.rewardRespect,
+          enc.category === 'disguised_underage' ? 'ছদ্মবেশী ধরা বোনাস!' : 'ভালো মানুষ বোনাস!',
+          char.x,
+          counterTopY
+        );
+        spawnScoldPanicJuice(char.x, faceY, counterTopY, false);
+        recordLesson(enc.moralLessonBn);
+        const mamaShout = enc.mamaActionShoutBn || 'হারামজাদা পিচ্চি! ভাগ এখান থেইকা!';
+        beginReactionAndExit(
+          true,
+          'angry',
+          mamaShout,
+          enc.successReactionBn,
+          mamaShout,
+          enc.mamaShoutVoice || { rate: '-10%', pitch: '-1Hz' }
+        );
+        return;
+      }
+
+      if (outcome === 'reject_baki_good') {
+        soundEngine.playCartoonBoingShock();
+        char.expression = 'sweating';
+        awardSuccess(
+          enc.rewardTaka,
+          enc.rewardRespect,
+          enc.category === 'arrogant_youtuber' ? 'ফাও-খোর বিদায়!' : 'বাকি ঠেকানো বোনাস!',
+          char.x,
+          counterTopY
+        );
+        spawnScoldPanicJuice(char.x, faceY, counterTopY, enc.category === 'gully_gang');
+        recordLesson(enc.moralLessonBn);
+        const mamaShout = enc.mamaActionShoutBn || 'নগদ ছাড়া ফাও চা নাই—ফুট!';
+        beginReactionAndExit(
+          enc.category === 'arrogant_youtuber' || enc.category === 'gully_gang',
+          'angry',
+          mamaShout,
+          enc.successReactionBn,
+          mamaShout,
+          enc.mamaShoutVoice || { rate: '-10%', pitch: '-2Hz' }
+        );
+        return;
+      }
+
+      if (outcome === 'slap_and_call_999') {
+        // Step 1 (Slap Impact — 0s to 1.5s+): Giant slap hand + THWACK + screen shake + dizzy stars/birds + Mama's full shout!
+        setRunHighlights((prev) => ({ ...prev, slappedChadabaz: true }));
+        w.slapEffect = {
+          active: true,
+          targetX: char.x,
+          targetY: faceY,
+          progress: 0,
+          direction: swipeDir,
+        };
+        soundEngine.playGiantSlap();
+        w.screenShakeTimer = 0.85;
+        char.slapRecoil = swipeDir;
+        char.expression = 'dizzy';
+        char.popOutEyes = true;
+        char.phase = 'reacting';
+        char.reactionTimer = REACTION_HOLD_SEC;
+        char.scaredRun = true;
+        char.bubbleVisible = false;
+        char.talkingTimer = 0;
+
+        w.policeOfficer.active = false;
+        w.policeOfficer.shoutVisible = false;
+
+        const mamaShout =
+          enc.mamaActionShoutBn ||
+          'চান্দাবাজি করস?! তোর বাপের গলি পাইছস নাকি রে বেয়াদব?! এই নে ঠাস—অহনই নয় নয় নয়-এ কল দিতাছি!';
+        w.mamaMood = 'angry';
+        w.mamaShoutText = mamaShout;
+        w.mamaShoutTimer = 6.5;
+
+        const seq = w.chadabazSeq;
+        seq.active = true;
+        seq.step = 1;
+        seq.stepElapsed = 0;
+        seq.stepAudioDone = false;
+        seq.charRef = char;
+
+        soundEngine.speakDialogue(
+          mamaShout,
+          undefined,
+          () => {
+            if (w.chadabazSeq.active && w.chadabazSeq.step === 1) {
+              w.chadabazSeq.stepAudioDone = true;
+            }
+          },
+          {
+            role: 'mama',
+            prosody: enc.mamaShoutVoice || { rate: '-10%', pitch: '+0Hz' },
+            pauseMs: 80,
+          }
+        );
+        return;
+      }
+
+      // Negative / mistake outcomes -> BREAK 1 TEA CUP LIFE (💔) + REACTION HOLD
+      if (outcome === 'refuse_good') {
+        loseLifeAndPenalize(15, 'ভালো খদ্দের ফিরায়া দিছো!', char.x, counterTopY);
+        char.expression = 'angry';
+      } else if (outcome === 'sell_underage_bad') {
+        loseLifeAndPenalize(
+          30,
+          enc.category === 'disguised_underage'
+            ? 'ছদ্মবেশী পিচ্চিকে সিগারেট দিয়া দিছো!'
+            : 'অপ্রাপ্তবয়স্ককে সিগারেট দিয়া দিছো!',
+          char.x,
+          counterTopY
+        );
+        char.expression = 'happy';
+      } else if (outcome === 'sell_adult_unverified') {
+        loseLifeAndPenalize(20, 'আইডি যাচাই না কইরাই সিগারেট!', char.x, counterTopY);
+        char.expression = 'nervous';
+      } else if (outcome === 'give_baki_bad') {
+        loseLifeAndPenalize(
+          60,
+          enc.category === 'arrogant_youtuber'
+            ? 'ফাও ইউটিউবার ফ্রি খাইয়া ভাগছে!'
+            : 'ফাতরা গ্যাং ফ্রি খাইয়া ভাগছে!',
+          char.x,
+          counterTopY
+        );
+        char.expression = 'happy';
+      } else if (outcome === 'pay_chadabaz_bad') {
+        setRunHighlights((prev) => ({ ...prev, paidChadabaz: true }));
+        loseLifeAndPenalize(100, 'চাঁদাবাজকে ভয়ে টেকা দিয়া দিছো!', char.x, counterTopY);
+        char.expression = 'evil_smirk';
+      }
+
+      recordLesson(enc.moralLessonBn);
+      beginReactionAndExit(
+        outcome === 'give_baki_bad',
+        'angry',
+        'হায় হায়! এইটা কী ভুল হইলো!',
+        enc.failReactionBn || 'ভুল হইয়া গেল মামা!',
+        'হায় হায়! ভুল কইরা ফালাইলাম!',
+        { rate: '-10%', pitch: '-2Hz' }
+      );
+    },
+    [
+      awardSuccess,
+      loseLifeAndPenalize,
+      recordLesson,
+      resetDecisionTimer,
+      spawnChadabazFireworks,
+      spawnScoldPanicJuice,
+      spawnServeJuice,
+    ]
+  );
+
+  const handleDecisionTimeout = useCallback(() => {
+    const w = worldRef.current;
+    const char = w.character;
+    if (!char || char.phase !== 'interacting' || gameStateRef.current !== 'PLAYING') {
+      return;
+    }
+
+    const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+    soundEngine.stopSpeech();
+    setActiveButtons(null);
+    setIsChadabazStage(false);
+    char.speechBn = 'সময় শ্যাষ, আমি গেলাম!';
+    char.bubbleVisible = true;
+    char.talkingTimer = 0.6;
+    char.expression = 'angry';
+    char.phase = 'reacting';
+    char.reactionTimer = REACTION_HOLD_SEC;
+    char.scaredRun = true;
+
+    loseLifeAndPenalize(15, 'সময় শ্যাষ! ৫.৫ সেকেন্ড পার!', char.x, counterTopY);
+
+    w.mamaMood = 'angry';
+    w.mamaShoutText = 'সময় শ্যাষ!';
+    w.mamaShoutTimer = 1.25;
+
+    soundEngine.speakDialogue('সময় শ্যাষ!', undefined, undefined, {
+      role: 'mama',
+      prosody: { rate: '-10%', pitch: '-1Hz' },
+      pauseMs: 0,
+    });
+  }, [loseLifeAndPenalize]);
+
+  // Canvas resize + high-DPI scaling
+  useEffect(() => {
+    const syncSize = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      worldRef.current.width = width;
+      worldRef.current.height = height;
+      if (worldRef.current.isRaining && worldRef.current.rainDrops.length === 0) {
+        worldRef.current.rainDrops = createRainDrops(width, height, 100);
+      }
+      if (worldRef.current.character && worldRef.current.character.phase === 'interacting') {
+        worldRef.current.character.x = width / 2;
+        worldRef.current.character.targetX = width / 2;
+      } else if (worldRef.current.character) {
+        worldRef.current.character.targetX = width / 2;
+      }
+    };
+    syncSize();
+    window.addEventListener('resize', syncSize);
+    return () => window.removeEventListener('resize', syncSize);
+  }, []);
+
+  // Main 60fps Canvas Loop + Decision Countdown Timer
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const w = worldRef.current;
+      const state = gameStateRef.current;
+      const activeSim = state === 'PLAYING' || state === 'TITLE_MENU';
+
+      if (activeSim) {
+        w.timeSec += dt;
+
+        // Monsoon Rain Animation
+        if (w.isRaining) {
+          if (w.lightningFlash > 0) {
+            w.lightningFlash = Math.max(0, w.lightningFlash - dt * 1.4);
+          }
+          w.lightningCooldown -= dt;
+          if (w.lightningCooldown <= 0) {
+            w.lightningCooldown = 6 + Math.random() * 8;
+            w.lightningFlash = 0.24;
+          }
+          for (const drop of w.rainDrops) {
+            drop.y += drop.speed * dt;
+            drop.x -= drop.speed * 0.24 * dt;
+            if (drop.y > w.height + 20) {
+              drop.y = -20;
+              drop.x = Math.random() * (w.width + 140);
+            }
+            if (drop.x < -40) {
+              drop.x = w.width + 60;
+            }
+          }
+        }
+
+        // Traffic
+        const roadY = Math.round(w.height * 0.27);
+        const sidewalkY = Math.round(w.height * 0.44);
+        w.trafficSpawnTimer -= dt;
+        if (w.trafficSpawnTimer <= 0 && w.traffic.length < 3) {
+          w.trafficSpawnTimer = 3.2 + Math.random() * 2.5;
+          const dir: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
+          const colors = [
+            ['#EF4444', '#FACC15'],
+            ['#10B981', '#FDE047'],
+            ['#0284C7', '#F97316'],
+          ];
+          const c = colors[Math.floor(Math.random() * colors.length)];
+          w.traffic.push({
+            id: `${Date.now()}-${Math.random()}`,
+            kind: Math.random() > 0.3 ? 'rickshaw' : 'cng',
+            x: dir === 1 ? -60 : w.width + 60,
+            y: roadY + (sidewalkY - roadY) * (dir === 1 ? 0.8 : 0.48),
+            speed: 55 + Math.random() * 45,
+            direction: dir,
+            colorPrimary: c[0],
+            colorAccent: c[1],
+            wheelPhase: 0,
+          });
+        }
+
+        w.traffic = w.traffic.filter((v) => {
+          v.x += v.speed * v.direction * dt;
+          v.wheelPhase += dt * 10;
+          return v.x > -100 && v.x < w.width + 100;
+        });
+
+        // Kettle Steam Particles
+        w.steamTimer -= dt;
+        if (w.steamTimer <= 0) {
+          w.steamTimer = 0.18;
+          const isCompact = w.width < 640;
+          const counterTopY = Math.round(w.height * (isCompact ? 0.69 : 0.72));
+          const kx = isCompact ? 54 : Math.max(85, w.width * 0.16);
+          w.particles.push({
+            x: kx + (Math.random() - 0.5) * 14,
+            y: counterTopY + 2,
+            vx: (Math.random() - 0.5) * 12,
+            vy: -28 - Math.random() * 18,
+            size: 4 + Math.random() * 5,
+            alpha: 0.45,
+            life: 1.1,
+            maxLife: 1.1,
+            color: '#F8FAFC',
+          });
+        }
+
+        w.particles = w.particles.filter((p) => {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.size += dt * 4;
+          p.life -= dt;
+          p.alpha = Math.max(0, (p.life / p.maxLife) * 0.45);
+          return p.life > 0;
+        });
+      }
+
+      if (state === 'PLAYING') {
+        if (w.screenShakeTimer > 0) w.screenShakeTimer = Math.max(0, w.screenShakeTimer - dt);
+        if (w.mamaShoutTimer > 0) {
+          w.mamaShoutTimer -= dt;
+          if (w.mamaShoutTimer <= 0) w.mamaShoutText = null;
+        }
+        if (w.moralToastTimer > 0) {
+          w.moralToastTimer -= dt;
+          if (w.moralToastTimer <= 0) w.moralToastText = null;
+        }
+
+        // Slap effect animation (longer, punchier during Step 1 of Chadabaz arrest)
+        if (w.slapEffect.active) {
+          w.slapEffect.progress += dt * (w.chadabazSeq.active ? 1.15 : 2.0);
+          if (w.slapEffect.progress >= 1) {
+            w.slapEffect.active = false;
+          }
+        }
+
+        // Police Officer animation
+        const officer = w.policeOfficer;
+        if (officer.active) {
+          if (officer.shoutTimer > 0) officer.shoutTimer -= dt;
+          if (officer.phase === 'rushing_in') {
+            officer.walkPhase += dt * 18;
+            officer.x -= 520 * dt;
+            if (officer.x <= officer.targetX) {
+              officer.x = officer.targetX;
+              officer.phase = 'arresting';
+            }
+          } else if (officer.phase === 'escorting_out') {
+            officer.walkPhase += dt * 22;
+          }
+        }
+
+        // Active Character state machine
+        const char = w.character;
+        if (char) {
+          if (char.phase === 'walking_in' || char.phase === 'interacting') {
+            char.screenTimeSec += dt;
+          }
+          if (char.slapRecoil !== 0) {
+            char.slapRecoil *= Math.pow(0.05, dt);
+            if (Math.abs(char.slapRecoil) < 0.02) char.slapRecoil = 0;
+          }
+          if (char.talkingTimer > 0) char.talkingTimer = Math.max(0, char.talkingTimer - dt);
+
+          char.blinkTimer -= dt;
+          if (char.blinkTimer <= 0) {
+            if (char.isBlinking) {
+              char.isBlinking = false;
+              char.blinkTimer = 2.4 + Math.random() * 2.5;
+            } else {
+              char.isBlinking = true;
+              char.blinkTimer = 0.13;
+            }
+          }
+
+          if (char.phase === 'walking_in') {
+            char.enterElapsed += dt;
+            const p = Math.min(1, char.enterElapsed / ENTER_DURATION_SEC);
+            const eased = 1 - Math.pow(1 - p, 2);
+            char.x = -110 + (char.targetX + 110) * eased;
+            char.walkPhase += dt * 20;
+
+            if (p >= 1) {
+              char.x = char.targetX;
+              char.phase = 'interacting';
+              char.bubbleVisible = true;
+              resetDecisionTimer(encounterIdxRef.current, DECISION_TIMER_SEC);
+              setActiveButtons(char.encounter.stage1Buttons);
+              setIsChadabazStage(char.encounter.category === 'chadabaz');
+            }
+          } else if (char.phase === 'interacting') {
+            // Do NOT start the 5.5s decision countdown timer until the final speech chunk finishes!
+            if (activeButtonsRef.current && !isSpeakingRef.current) {
+              decisionTimeLeftRef.current = Math.max(0, decisionTimeLeftRef.current - dt);
+              const ratio =
+                decisionTimeMaxRef.current > 0
+                  ? decisionTimeLeftRef.current / decisionTimeMaxRef.current
+                  : 0;
+              if (timerBarRef.current) {
+                timerBarRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+              }
+              const roundedTenths = Math.round(decisionTimeLeftRef.current * 10) / 10;
+              if (Math.abs(roundedTenths - lastTimerDisplayedRef.current) >= 0.1) {
+                lastTimerDisplayedRef.current = roundedTenths;
+                setTimerDisplaySec(roundedTenths);
+                setTimerUrgent(roundedTenths <= 1.8);
+              }
+              if (decisionTimeLeftRef.current <= 0) {
+                handleDecisionTimeout();
+              }
+            }
+          } else if (char.phase === 'reacting') {
+            const seq = w.chadabazSeq;
+            if (seq.active && seq.charRef === char) {
+              seq.stepElapsed += dt;
+              if (seq.step === 1) {
+                // Step 1 -> Step 2 after >= 1.5s AND Mama's full shout finishes
+                if (seq.stepElapsed >= 1.5 && (seq.stepAudioDone || seq.stepElapsed >= 5.5)) {
+                  seq.step = 2;
+                  seq.stepElapsed = 0;
+                  seq.stepAudioDone = false;
+                  w.slapEffect.active = false;
+
+                  // Step 2 (Police Arrival & Siren — 1.5s to 3.5s)
+                  soundEngine.playPoliceSirenAndWhistle();
+                  w.policeOfficer = {
+                    active: true,
+                    x: w.width + 70,
+                    y: 0,
+                    targetX: Math.min(w.width - 70, char.x + 82),
+                    phase: 'rushing_in',
+                    walkPhase: 0,
+                    shoutTimer: 4.5,
+                    shoutVisible: true,
+                  };
+
+                  soundEngine.speakDialogue(
+                    'চল থানায় চল হিরো!',
+                    undefined,
+                    () => {
+                      if (w.chadabazSeq.active && w.chadabazSeq.step === 2) {
+                        w.chadabazSeq.stepAudioDone = true;
+                      }
+                    },
+                    {
+                      role: 'police',
+                      prosody: { rate: '-10%', pitch: '-5Hz' },
+                      pauseMs: 80,
+                    }
+                  );
+                }
+              } else if (seq.step === 2) {
+                // Step 2 -> Step 3 after >= 2.0s (1.5s..3.5s) AND Police Officer finishes speaking
+                if (seq.stepElapsed >= 2.0 && (seq.stepAudioDone || seq.stepElapsed >= 4.2)) {
+                  seq.step = 3;
+                  seq.stepElapsed = 0;
+                  seq.stepAudioDone = false;
+
+                  // Step 3 (Chadabaz Crying & Apologizing — 3.5s to 5.0s+)
+                  char.expression = 'crying';
+                  char.popOutEyes = false;
+                  char.speechBn =
+                    char.encounter.successReactionBn ||
+                    'ওরে মা গো! গালটা ফাইট্টা গেল রে ভাই, মাফ কইরা দে!';
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 10;
+
+                  soundEngine.speakDialogue(
+                    char.speechBn,
+                    () => {
+                      if (w.character === char) {
+                        char.bubbleVisible = true;
+                        char.talkingTimer = 10;
+                      }
+                    },
+                    () => {
+                      if (w.character === char) {
+                        char.talkingTimer = 0;
+                      }
+                      if (w.chadabazSeq.active && w.chadabazSeq.step === 3) {
+                        w.chadabazSeq.stepAudioDone = true;
+                      }
+                    },
+                    {
+                      role: 'chadabaz',
+                      prosody: char.encounter.successVoice || { rate: '-10%', pitch: '+5Hz' },
+                      pauseMs: 100,
+                    }
+                  );
+                }
+              } else if (seq.step === 3) {
+                // Only after all 3 steps and voices finish -> award +100 Bonus Points & exit!
+                if (seq.stepElapsed >= 1.5 && (seq.stepAudioDone || seq.stepElapsed >= 4.8)) {
+                  seq.active = false;
+                  seq.charRef = null;
+
+                  const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+                  const charScale = Math.min(2.35, Math.max(1.65, w.height / 340));
+                  const faceY = counterTopY - 82 * charScale;
+
+                  awardSuccess(
+                    char.encounter.rewardTaka,
+                    char.encounter.rewardRespect,
+                    'সাহসী নাগরিক বোনাস!',
+                    char.x,
+                    counterTopY
+                  );
+                  spawnChadabazFireworks(char.x, faceY);
+                  recordLesson(char.encounter.moralLessonBn);
+
+                  w.mamaShoutText = null;
+                  w.mamaShoutTimer = 0;
+                  char.bubbleVisible = false;
+                  char.talkingTimer = 0;
+                  char.exitElapsed = 0;
+                  char.exitStartX = char.x;
+                  char.phase = 'walking_out';
+                  if (w.policeOfficer.active) {
+                    w.policeOfficer.phase = 'escorting_out';
+                  }
+                }
+              }
+            } else {
+              char.reactionTimer -= dt;
+              // Hold >= 1.1s AND wait until Mama finishes his spoken reaction (up to 2.6s max)
+              if (
+                char.reactionTimer <= 0 &&
+                (!isSpeakingRef.current || char.reactionTimer <= -1.5)
+              ) {
+                char.bubbleVisible = false;
+                char.talkingTimer = 0;
+                char.exitElapsed = 0;
+                char.exitStartX = char.x;
+                char.phase = 'walking_out';
+                if (w.policeOfficer.active) {
+                  w.policeOfficer.phase = 'escorting_out';
+                }
+              }
+            }
+          } else if (char.phase === 'walking_out') {
+            char.exitElapsed += dt;
+            const p = Math.min(1, char.exitElapsed / EXIT_DURATION_SEC);
+            const exitEndX = w.width + 130;
+            char.x = char.exitStartX + (exitEndX - char.exitStartX) * p;
+            char.walkPhase += dt * (char.scaredRun ? 28 : 20);
+            if (char.scaredRun) {
+              w.dustTrailTimer -= dt;
+              if (w.dustTrailTimer <= 0) {
+                w.dustTrailTimer = 0.055;
+                const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+                const life = 0.48 + Math.random() * 0.25;
+                w.juiceParticles.push({
+                  kind: 'dust_cloud',
+                  x: char.x - 24 - Math.random() * 14,
+                  y: counterTopY + 4 - Math.random() * 14,
+                  vx: -55 - Math.random() * 60,
+                  vy: -18 - Math.random() * 28,
+                  gravity: -8,
+                  size: 10 + Math.random() * 8,
+                  rotation: Math.random() * Math.PI * 2,
+                  vRot: (Math.random() - 0.5) * 2.5,
+                  life,
+                  maxLife: life,
+                  color: '#F1F5F9',
+                });
+              }
+            }
+            if (w.policeOfficer.active && w.policeOfficer.phase === 'escorting_out') {
+              w.policeOfficer.x = char.x + 76;
+              w.policeOfficer.walkPhase += dt * 24;
+            }
+            if (p >= 1 && !w.advancePending) {
+              w.policeOfficer.active = false;
+              w.advancePending = true;
+              spawnEncounterAt(encounterIdxRef.current + 1);
+            }
+          }
+        }
+
+        // Flying coins, floating text & joyful visual juice particles
+        w.coins = w.coins.filter((coin) => {
+          coin.progress += dt * 1.9;
+          return coin.progress < 1;
+        });
+
+        w.floatingTexts = w.floatingTexts.filter((ft) => {
+          ft.life -= dt;
+          ft.y -= 34 * dt;
+          return ft.life > 0;
+        });
+
+        w.juiceParticles = w.juiceParticles.filter((jp) => {
+          jp.life -= dt;
+          jp.vy += jp.gravity * dt;
+          jp.x += jp.vx * dt;
+          if (jp.kind === 'heart' || jp.kind === 'golden_steam') {
+            jp.x += Math.sin(w.timeSec * 7 + jp.rotation) * 26 * dt;
+          }
+          jp.y += jp.vy * dt;
+          jp.rotation += jp.vRot * dt;
+          return jp.life > 0;
+        });
+      }
+
+      // Render canvas
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const dpr = canvas.width / Math.max(1, w.width);
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          bubbleHitRef.current = renderFaceToFaceScene(ctx, {
+            width: w.width,
+            height: w.height,
+            timeSec: w.timeSec,
+            character: state === 'TITLE_MENU' ? null : w.character,
+            policeOfficer: w.policeOfficer,
+            slapEffect: w.slapEffect,
+            screenShakeTimer: w.screenShakeTimer,
+            mamaShoutText: w.mamaShoutText,
+            mamaMood: w.mamaMood,
+            moralToastText: w.moralToastText,
+            particles: w.particles,
+            juiceParticles: w.juiceParticles,
+            coins: w.coins,
+            floatingTexts: w.floatingTexts,
+            traffic: w.traffic,
+            isRaining: w.isRaining,
+            rainDrops: w.rainDrops,
+            lightningFlash: w.lightningFlash,
+          });
+          ctx.restore();
+        }
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    awardSuccess,
+    handleDecisionTimeout,
+    recordLesson,
+    resetDecisionTimer,
+    spawnChadabazFireworks,
+    spawnEncounterAt,
+  ]);
+
+  const pointInsideRect = (
+    x: number,
+    y: number,
+    r: { x: number; y: number; w: number; h: number } | null
+  ) => {
+    if (!r) return false;
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  };
+
+  const replayActiveSpeech = () => {
+    const char = worldRef.current.character;
+    if (
+      !char ||
+      gameStateRef.current !== 'PLAYING' ||
+      char.phase !== 'interacting' ||
+      isSpeakingRef.current
+    ) {
+      return;
+    }
+    const slot = char.stage === 1 ? getInitialMp3Slot(char.encounter) : undefined;
+    const prosody =
+      char.stage === 2 ? char.encounter.stage2Voice : char.encounter.initialVoice;
+    soundEngine.speakDialogue(
+      char.speechBn,
+      () => {
+        if (worldRef.current.character === char && gameStateRef.current === 'PLAYING') {
+          char.bubbleVisible = true;
+          char.talkingTimer = 30;
+        }
+      },
+      undefined,
+      {
+        role: getVoiceRole(char.encounter),
+        slot,
+        prosody,
+        pauseMs: 40,
+        onAudioEnd: () => {
+          if (worldRef.current.character === char) {
+            char.talkingTimer = 0;
+          }
+        },
+      }
+    );
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (gameState !== 'PLAYING') {
+      if (hoveringBubble) setHoveringBubble(false);
+      return;
+    }
+    const { bubbleRect, replayBtnRect } = bubbleHitRef.current;
+    const over =
+      pointInsideRect(e.clientX, e.clientY, replayBtnRect) ||
+      pointInsideRect(e.clientX, e.clientY, bubbleRect);
+    if (over !== hoveringBubble) setHoveringBubble(over);
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (gameState !== 'PLAYING') return;
+    swipeStartRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!swipeStartRef.current || gameState !== 'PLAYING') {
+      swipeStartRef.current = null;
+      return;
+    }
+    const dx = e.clientX - swipeStartRef.current.x;
+    const dy = e.clientY - swipeStartRef.current.y;
+    const dt = performance.now() - swipeStartRef.current.time;
+    swipeStartRef.current = null;
+
+    if (isChadabazStage && Math.abs(dx) >= 48 && dt < 650) {
+      handleDecision('slap_and_call_999', dx >= 0 ? 1 : -1);
+      return;
+    }
+
+    if (Math.hypot(dx, dy) < 16) {
+      const { bubbleRect, replayBtnRect } = bubbleHitRef.current;
+      if (
+        pointInsideRect(e.clientX, e.clientY, replayBtnRect) ||
+        pointInsideRect(e.clientX, e.clientY, bubbleRect)
+      ) {
+        replayActiveSpeech();
+      }
+    }
+  };
+
+  const toggleMute = () => {
+    const next = soundEngine.toggleMute();
+    setIsMuted(next);
+  };
+
+  const handleSoundTest = () => {
+    soundEngine.playSoundTest();
+    setIsMuted(false);
+  };
+
+  const handleSirenTest = () => {
+    soundEngine.playSirenTest();
+    setIsMuted(false);
+  };
+
+  const handleNameChange = (val: string) => {
+    setPlayerName(val);
+    savePlayerName(val);
+  };
+
+  const returnToMenu = () => {
+    persistCurrentRun();
+    soundEngine.stopSpeech();
+    soundEngine.setRainAmbience(false);
+    soundEngine.setStreetAmbience(false);
+    worldRef.current.character = null;
+    worldRef.current.policeOfficer.active = false;
+    worldRef.current.chadabazSeq.active = false;
+    worldRef.current.chadabazSeq.charRef = null;
+    worldRef.current.isRaining = false;
+    setIsRaining(false);
+    setActiveButtons(null);
+    setIsChadabazStage(false);
+    setGameState('TITLE_MENU');
+  };
+
+  const resumeGame = () => {
+    const w = worldRef.current;
+    const char = w.character;
+    if (char && char.phase === 'reacting' && !isSpeakingRef.current && !w.chadabazSeq.active) {
+      w.mamaShoutText = null;
+      w.mamaShoutTimer = 0;
+      if (w.policeOfficer.active) {
+        w.policeOfficer.shoutVisible = false;
+        w.policeOfficer.phase = 'escorting_out';
+      }
+      char.talkingTimer = 0;
+      char.exitElapsed = 0;
+      char.exitStartX = char.x;
+      char.phase = 'walking_out';
+    } else if (
+      char &&
+      char.phase === 'interacting' &&
+      !activeButtonsRef.current &&
+      !isSpeakingRef.current
+    ) {
+      const enc = char.encounter;
+      const isUnderage =
+        enc.category === 'underage_cigarette' || enc.category === 'disguised_underage';
+      w.mamaShoutText = null;
+      w.mamaShoutTimer = 0;
+      char.stage = 2;
+      char.speechBn = enc.stage2SpeechBn || '';
+      char.bubbleVisible = true;
+      char.talkingTimer = 0;
+      if (isUnderage) {
+        char.expression = 'sweating';
+      } else {
+        char.showIdCard = true;
+        char.expression = 'happy';
+      }
+      resetDecisionTimer(encounterIdxRef.current);
+      setActiveButtons(enc.stage2Buttons || null);
+    }
+    setGameState('PLAYING');
+  };
+
+  return (
+    <div className="relative h-dvh w-screen overflow-hidden select-none bg-[#171130] text-[#FFFDF7]">
+      {/* Full-Screen 2.5D Dhaka Tong Dokan Canvas */}
+      <canvas
+        ref={canvasRef}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={() => {
+          swipeStartRef.current = null;
+        }}
+        className={`fixed inset-0 w-full h-full touch-none block ${
+          hoveringBubble ? 'cursor-pointer' : ''
+        }`}
+      />
+
+      {/* Endless Arcade Top HUD Bar */}
+      {gameState !== 'TITLE_MENU' && (
+        <header className="fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 py-2 bg-[#171130]/82 backdrop-blur-md border-b border-amber-400/25">
+          {/* Left Zone: 3 Tea Cup Lives + Rank + Respect + Hot Combo */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {/* 3 Tea Cup Lives */}
+            <div
+              className="flex items-center gap-0.5 text-base sm:text-lg tracking-tight shrink-0"
+              aria-label={`Lives remaining: ${lives} of ${MAX_LIVES}`}
+            >
+              {Array.from({ length: MAX_LIVES }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={idx < lives ? 'opacity-100 scale-100 transition-transform' : 'opacity-85'}
+                >
+                  {idx < lives ? '☕' : '💔'}
+                </span>
+              ))}
+            </div>
+
+            <span className="text-amber-300/40 hidden sm:inline" aria-hidden="true">
+              ·
+            </span>
+
+            {/* Respect Points & Rank */}
+            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-amber-200 min-w-0">
+              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
+              <span className="font-mono tabular-nums shrink-0">{respectPoints}</span>
+              <span className="hidden md:inline text-amber-100/85 truncate max-w-[190px]">
+                · {currentRank.titleBn}
+              </span>
+            </div>
+
+            {/* Hot Combo Streak */}
+            {combo >= 2 && (
+              <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-orange-300 shrink-0">
+                <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
+                <span className="font-mono tabular-nums">{combo}x</span>
+              </span>
+            )}
+
+            {/* Monsoon Rain Active Indicator */}
+            {isRaining && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-sky-300 shrink-0">
+                <CloudRain className="w-3.5 h-3.5" />
+                <span>২x বৃষ্টি বোনাস</span>
+              </span>
+            )}
+          </div>
+
+          {/* Right Zone: Taka + Best + Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="px-2.5 py-1 rounded-lg bg-emerald-600/90 border border-emerald-300/40 text-white font-mono tabular-nums font-bold text-xs sm:text-sm">
+              ৳ {totalTaka}
+            </div>
+
+            <div className="hidden lg:flex items-center gap-1 text-amber-200/90 font-mono tabular-nums text-xs px-1.5">
+              <Trophy className="w-3.5 h-3.5 text-amber-300" />
+              <span>৳ {displayBestScore}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowRules(true)}
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 transition-colors cursor-pointer"
+              aria-label="খেলার নিয়ম"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 transition-colors cursor-pointer"
+              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            >
+              {isMuted ? (
+                <VolumeX className="w-4 h-4 text-red-300" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-emerald-300" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.stopSpeech();
+                if (gameState === 'PAUSED') {
+                  resumeGame();
+                } else {
+                  setGameState('PAUSED');
+                }
+              }}
+              className="p-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#1F1915] transition-colors cursor-pointer"
+              aria-label={gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
+            >
+              {gameState === 'PAUSED' ? (
+                <Play className="w-4 h-4 fill-current" />
+              ) : (
+                <Pause className="w-4 h-4 fill-current" />
+              )}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Live Rank Promotion Toast */}
+      {gameState === 'PLAYING' && rankUpBanner && (
+        <div className="fixed top-14 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+          <div className="px-4 py-1.5 rounded-xl bg-amber-500 text-[#1F1915] border-2 border-[#1A0F0A] shadow-lg font-bold text-xs sm:text-sm">
+            {rankUpBanner}
+          </div>
+        </div>
+      )}
+
+      {/* Chadabaz Swipe Hint */}
+      {gameState === 'PLAYING' && isChadabazStage && activeButtons && (
+        <div className="fixed bottom-32 sm:bottom-36 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-zinc-900/95 border-2 border-amber-400 text-amber-200 text-xs sm:text-sm font-bold shadow-lg">
+            <Hand className="w-4 h-4 text-amber-300" />
+            <span>স্ক্রিনে সোয়াইপ করো অথবা সঠিক বাটন চাপো!</span>
+          </div>
+        </div>
+      )}
+
+      {/* Decision Timer Bar + 2 Neutral Dark-Grey Buttons (NO color hints!) */}
+      {gameState === 'PLAYING' && activeButtons && (
+        <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-20 flex flex-col items-center px-3 sm:px-6 gap-2">
+          {/* Sleek Countdown Timer Bar above the buttons */}
+          <div className="w-full max-w-xl flex items-center gap-2.5 bg-[#171130]/90 border border-zinc-600/80 rounded-xl px-3 py-1.5 shadow-md">
+            <div className="flex items-center gap-1 shrink-0 text-xs font-mono tabular-nums font-bold">
+              <Timer
+                className={`w-3.5 h-3.5 ${
+                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    ? 'text-amber-300'
+                    : timerUrgent
+                    ? 'text-red-400'
+                    : 'text-zinc-200'
+                }`}
+              />
+              <span
+                className={
+                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    ? 'text-amber-200'
+                    : timerUrgent
+                    ? 'text-red-400'
+                    : 'text-zinc-100'
+                }
+              >
+                {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                  ? 'শুনো...'
+                  : `${timerDisplaySec.toFixed(1)}s`}
+              </span>
+            </div>
+
+            <div className="flex-1 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                ref={timerBarRef}
+                className={`h-full origin-left transition-colors duration-150 ${
+                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    ? 'bg-amber-400/70'
+                    : timerUrgent
+                    ? 'bg-red-500'
+                    : 'bg-amber-400'
+                }`}
+                style={{ transform: 'scaleX(1)' }}
+              />
+            </div>
+
+            <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
+              #{encounterIdx + 1}
+            </span>
+          </div>
+
+          {/* Dual Identical Dark-Grey Action Buttons (bg-zinc-700 border-zinc-500) */}
+          <div className="grid grid-cols-2 gap-3 w-full max-w-xl">
+            {activeButtons.map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => handleDecision(btn.id, 1)}
+                className="min-h-[64px] sm:min-h-[72px] px-3 sm:px-5 py-2.5 rounded-2xl bg-zinc-700 hover:bg-zinc-600 border-[3px] border-zinc-500 text-white shadow-[0_5px_0_#18181B] active:translate-y-1 active:shadow-[0_1px_0_#18181B] font-bold text-sm sm:text-lg leading-snug transition-all cursor-pointer"
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TITLE MENU OVERLAY */}
+      {gameState === 'TITLE_MENU' && (
+        <div className="fixed inset-0 z-30 flex flex-col items-center justify-between p-4 sm:p-6 bg-black/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleSirenTest}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/85 hover:bg-blue-500 border border-blue-300/60 text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              <span>🚓 সাইরেন টেস্ট</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAudioModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Music className="w-4 h-4" />
+              <span>ভয়েস স্টুডিও</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="p-2 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 transition-colors cursor-pointer"
+              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            >
+              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="w-full max-w-md bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_10px_0_#1A0F0A] overflow-hidden">
+            <div className="rickshaw-awning h-3 w-full border-b-2 border-[#1A0F0A]" />
+            <div className="p-5 sm:p-7 text-center space-y-4">
+              <div>
+                <p className="text-xs font-bold text-red-700 mb-1">
+                  ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ☕☕☕
+                </p>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1915] leading-tight">
+                  মামার টং এর দোকান
+                </h1>
+                <p className="text-sm text-amber-900/75 font-semibold mt-1">
+                  চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, বৃষ্টিতে ২x কামাও আর চাঁদাবাজকে থাপ্পড় দাও!
+                </p>
+              </div>
+
+              {topSavedScore > 0 && (
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold">
+                  <Trophy className="w-4 h-4 text-amber-600" />
+                  <span>সেরা আয় (Best): ৳ {topSavedScore.toLocaleString()}</span>
+                </div>
+              )}
+
+              <div className="text-left">
+                <label
+                  htmlFor="stall-name-input"
+                  className="block text-xs font-bold text-amber-900/80 mb-1"
+                >
+                  তোমার নাম / দোকানের নাম (Stall Name)
+                </label>
+                <input
+                  id="stall-name-input"
+                  type="text"
+                  maxLength={24}
+                  value={playerName}
+                  onChange={(e) => handleNameChange(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-300 bg-white text-sm font-semibold focus:outline-none focus:border-amber-600"
+                  placeholder="মামার স্পেশাল"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={startEndlessGame}
+                className="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_5px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_1px_0_#1A0F0A] font-bold text-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>দোকান খোলো · Start Game</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSoundTest}
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-white border-[2.5px] border-[#1A0F0A] shadow-[0_3px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>🔊 সাউন্ড টেস্ট (Test Sound)</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowRules(true)}
+                  className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>খেলার নিয়ম</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHighScores(true)}
+                  className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trophy className="w-4 h-4" />
+                  <span>সেরা স্কোর</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <footer className="flex flex-wrap items-center justify-center gap-4 text-xs text-amber-100/80">
+            <button
+              type="button"
+              onClick={() => setLegalModal('about')}
+              className="hover:text-white underline underline-offset-2 cursor-pointer"
+            >
+              About
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalModal('privacy')}
+              className="hover:text-white underline underline-offset-2 cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalModal('terms')}
+              className="hover:text-white underline underline-offset-2 cursor-pointer"
+            >
+              Terms
+            </button>
+          </footer>
+        </div>
+      )}
+
+      {/* PAUSED OVERLAY */}
+      {gameState === 'PAUSED' && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-sm bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_8px_0_#1A0F0A] p-6 text-center space-y-3">
+            <h2 className="font-display text-2xl font-bold">বিরতি · Paused</h2>
+            <p className="text-xs text-amber-900/75 font-semibold">
+              {currentRank.titleBn} · মোট আয় ৳ {totalTaka} · ⭐ {respectPoints}
+            </p>
+
+            <button
+              type="button"
+              onClick={resumeGame}
+              className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_4px_0_#1A0F0A] font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-5 h-5 fill-current" />
+              <span>আবার শুরু করো · Resume</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAudioModal(true)}
+              className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Music className="w-4 h-4" />
+              <span>ভয়েস স্টুডিও (Record/Upload MP3)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={startEndlessGame}
+              className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>নতুন কইরা শুরু · Restart</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={returnToMenu}
+              className="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm cursor-pointer"
+            >
+              মূল মেনু · Main Menu
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* GAME OVER VIRAL NEWSPAPER SHARE CARD: "দৈনিক টং সংবাদ (Daily Tong News)" */}
+      {gameState === 'GAME_OVER' && (
+        <TongNewspaperCard
+          stats={{
+            playerName,
+            totalTaka,
+            respectPoints,
+            rankTitle: currentRank.titleBn,
+            bestCombo,
+            servedCount: servedTotal,
+            encountersFaced: encounterIdx + 1,
+            slappedChadabaz: runHighlights.slappedChadabaz,
+            paidChadabaz: runHighlights.paidChadabaz,
+            caughtDisguisedKid: runHighlights.caughtDisguisedKid,
+            reviewedByGoodBlogger: runHighlights.reviewedByGoodBlogger,
+            lessons: runLessons.length > 0 ? runLessons : DAILY_LESSONS.slice(0, 3),
+          }}
+          onRestart={startEndlessGame}
+          onSaveAndViewScores={() => {
+            persistCurrentRun();
+            setShowHighScores(true);
+          }}
+        />
+      )}
+
+      {/* MODALS */}
+      <HighScoresModal
+        open={showHighScores}
+        onClose={() => setShowHighScores(false)}
+        scores={highScores}
+        onClear={() => {
+          clearHighScores();
+          setHighScores([]);
+        }}
+      />
+
+      <RulesModal open={showRules} onClose={() => setShowRules(false)} />
+
+      <AudioSettingsModal
+        open={showAudioModal}
+        onClose={() => setShowAudioModal(false)}
+      />
+
+      <LegalInfoModal mode={legalModal} onClose={() => setLegalModal(null)} />
+    </div>
+  );
+}
