@@ -140,8 +140,8 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-xs">
-      <div className="w-full max-w-lg bg-[#F7F0DC] text-[#1A1715] border-[3px] border-[#1A0F0A] rounded-2xl shadow-[0_12px_0_#1A0F0A] overflow-hidden max-h-[94vh] flex flex-col">
+    <div className="absolute inset-0 z-30 flex items-center justify-center p-3 bg-black/75 backdrop-blur-xs">
+      <div className="w-full bg-[#F7F0DC] text-[#1A1715] border-[3px] border-[#1A0F0A] rounded-2xl shadow-[0_12px_0_#1A0F0A] overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Classic Newspaper Double Masthead */}
         <div className="bg-[#1A1715] text-[#F7F0DC] px-4 py-2.5 text-center border-b-4 border-double border-[#F7F0DC]/70 shrink-0">
           <div className="flex items-center justify-between text-[11px] font-mono text-amber-300/90 mb-0.5">

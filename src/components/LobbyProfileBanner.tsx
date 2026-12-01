@@ -42,7 +42,7 @@ export const LobbyProfileBanner: React.FC<LobbyProfileBannerProps> = ({
   return (
     <section
       aria-label="খেলোয়াড়ের প্রোফাইল"
-      className="w-full max-w-[340px] bg-stone-950/90 backdrop-blur-md border-2 border-amber-500/80 rounded-xl p-2.5 sm:p-3 text-[#FFFDF7] shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
+      className="w-full bg-stone-950/90 backdrop-blur-md border-2 border-amber-500/80 rounded-xl p-2.5 sm:p-3 text-[#FFFDF7] shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
     >
       <div className="flex items-center gap-3">
         {/* Cartoon Mama Avatar Frame */}

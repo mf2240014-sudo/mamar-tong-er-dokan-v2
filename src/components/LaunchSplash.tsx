@@ -59,15 +59,21 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
   const activeTip = ready ? 'সব কিছু রেডি মামা! দোকানে ঢোকার জন্য চাপো!' : LOADING_TIPS_BN[tipIndex];
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#1c1917] text-[#FFFDF7] overflow-hidden select-none">
-      {/* Full-Screen GTA-Style Artwork Background */}
+    <div className="absolute inset-0 z-50 flex flex-col items-center justify-between bg-[#1c1917] text-[#FFFDF7] overflow-hidden select-none">
+      {/* Full-Screen Portrait GTA-Style Artwork Background */}
       <img
-        src="/download (1).jfif"
+        src="/splash-portrait.png.jfif"
         alt="মামার টং দোকান আর্টওয়ার্ক"
         referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
         onError={(e) => {
-          e.currentTarget.style.display = 'none';
+          const img = e.currentTarget;
+          if (!img.dataset.fallback) {
+            img.dataset.fallback = '1';
+            img.src = '/download (1).jfif';
+          } else {
+            img.style.display = 'none';
+          }
         }}
       />
 
@@ -83,16 +89,16 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
       <div className="absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-black/95 via-black/70 to-transparent pointer-events-none" />
 
       {/* Top Subtle Kicker */}
-      <div className="relative z-10 pt-6 sm:pt-8 px-4 text-center">
+      <div className="relative z-10 pt-8 px-4 text-center">
         <p className="text-xs sm:text-sm font-semibold tracking-wide text-amber-300/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
           ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম
         </p>
       </div>
 
       {/* Center Hero Glowing Neon Title */}
-      <div className="relative z-10 flex flex-col items-center text-center px-4">
+      <div className="relative z-10 flex flex-col items-center text-center px-5">
         <h1
-          className="font-display text-4xl sm:text-6xl md:text-7xl font-bold text-[#FFFDF7] tracking-tight leading-tight max-w-2xl"
+          className="font-display text-4xl sm:text-5xl font-bold text-[#FFFDF7] tracking-tight leading-tight"
           style={{
             textShadow:
               '0 0 18px rgba(245, 158, 11, 0.85), 0 0 42px rgba(217, 119, 6, 0.65), 0 4px 10px rgba(0, 0, 0, 0.95)',
@@ -100,11 +106,11 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
         >
           মামার টং দোকান
         </h1>
-        <div className="mt-3 h-1 w-36 sm:w-48 rounded-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_16px_rgba(251,191,36,0.85)]" />
+        <div className="mt-3 h-1 w-40 rounded-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_16px_rgba(251,191,36,0.85)]" />
       </div>
 
       {/* Bottom-Center Animated Gaming Loading Bar -> TAP TO START Button */}
-      <div className="relative z-10 w-full max-w-lg px-5 pb-8 sm:pb-12 flex flex-col items-center gap-3">
+      <div className="relative z-10 w-full px-5 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col items-center gap-3">
         {!ready ? (
           <div className="w-full space-y-2.5">
             <div className="flex items-center justify-between text-xs sm:text-sm font-semibold text-amber-100/95 px-1">
@@ -131,7 +137,7 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
           <button
             type="button"
             onClick={onEnterLobby}
-            className="w-full py-4 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 hover:from-amber-400 hover:via-orange-400 hover:to-amber-400 text-[#1A0F0A] border-[3px] border-[#FFFDF7] font-bold text-base sm:text-lg tracking-wide shadow-[0_0_28px_rgba(245,158,11,0.85),0_6px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_0_16px_rgba(245,158,11,0.7),0_2px_0_#1A0F0A] animate-pulse motion-reduce:animate-none transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
+            className="w-full py-4 px-5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 hover:from-amber-400 hover:via-orange-400 hover:to-amber-400 text-[#1A0F0A] border-[3px] border-[#FFFDF7] font-bold text-base sm:text-lg tracking-wide shadow-[0_0_28px_rgba(245,158,11,0.85),0_6px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_0_16px_rgba(245,158,11,0.7),0_2px_0_#1A0F0A] animate-pulse motion-reduce:animate-none transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300"
           >
             🔥 দোকানে প্রবেশ করুন (TAP TO START)
           </button>

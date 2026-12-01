@@ -88,22 +88,59 @@ function wrapTextLines(
   return lines;
 }
 
+export interface PortraitSceneMetrics {
+  isCompact: boolean;
+  roadY: number;
+  sidewalkY: number;
+  counterTopY: number;
+  roofTopY: number;
+  roofBottomY: number;
+  charScale: number;
+  faceY: number;
+  bottomReservePx: number;
+}
+
+export function getPortraitSceneMetrics(width: number, height: number): PortraitSceneMetrics {
+  const isCompact = width < 430;
+  const bottomReservePx = 140;
+  const roadY = Math.round(height * 0.21);
+  const sidewalkY = Math.round(height * 0.35);
+  const roofTopY = 54;
+  const roofBottomY = 88;
+  const counterTopY = Math.max(
+    Math.round(height * 0.52),
+    Math.min(Math.round(height * 0.59), height - 224)
+  );
+  const maxByHeight = Math.max(1.35, (counterTopY - (roofBottomY + 118)) / 106);
+  const maxByWidth = Math.max(1.35, width / 215);
+  const charScale = Math.min(2.15, Math.max(1.38, Math.min(maxByHeight, maxByWidth)));
+  const faceY = counterTopY + 10 - 82 * charScale;
+  return {
+    isCompact,
+    roadY,
+    sidewalkY,
+    counterTopY,
+    roofTopY,
+    roofBottomY,
+    charScale,
+    faceY,
+    bottomReservePx,
+  };
+}
+
 export function renderFaceToFaceScene(
   ctx: CanvasRenderingContext2D,
   state: SimpleSceneState
 ): SceneRenderResult {
   const { width, height, timeSec: t } = state;
-  const isCompact = width < 640;
+  const metrics = getPortraitSceneMetrics(width, height);
+  const { isCompact, roadY, sidewalkY, counterTopY, roofTopY, roofBottomY, charScale, bottomReservePx } =
+    metrics;
   let result: SceneRenderResult = { bubbleRect: null, replayBtnRect: null };
 
-  const roadY = Math.round(height * 0.27);
-  const sidewalkY = Math.round(height * 0.44);
-  const counterTopY = Math.round(height * (isCompact ? 0.69 : 0.72));
-  const stallW = Math.min(1040, width - 16);
+  const stallW = Math.min(468, width - 12);
   const stallLeft = (width - stallW) / 2;
   const stallRight = stallLeft + stallW;
-  const roofTopY = 54;
-  const roofBottomY = isCompact ? 98 : 108;
 
   ctx.save();
   if (state.screenShakeTimer > 0) {
@@ -288,8 +325,7 @@ export function renderFaceToFaceScene(
   // 6. Tin Roof, Signboard & Glowing Fairy Lights
   drawTinRoofAndLights(ctx, stallLeft, stallRight, roofTopY, roofBottomY, isCompact, t);
 
-  // 7. Big Center-Stage Expressive Cartoon Character!
-  const charScale = Math.min(2.35, Math.max(1.65, height / 340));
+  // 7. Big Center-Stage Expressive Cartoon Character! (Upper-Middle Zone)
   if (state.character) {
     drawBigExpressiveCharacter(ctx, state.character, counterTopY + 10, charScale, t);
   }
@@ -347,7 +383,7 @@ export function renderFaceToFaceScene(
     }
   }
 
-  // 10. Giant Comic Speech Bubble at Top (Shown immediately as soon as customer appears!)
+  // 10. Giant Comic Speech Bubble at Top of Stall (Upper-Middle Customer Dialogue)
   if (
     state.character &&
     state.character.bubbleVisible &&
@@ -359,20 +395,40 @@ export function renderFaceToFaceScene(
       ctx,
       state.character,
       width,
-      roofBottomY + (isCompact ? 18 : 22),
+      roofBottomY + 12,
       isCompact,
       t
     );
   }
 
-  // 11. Dynamic Mama Banner (Cheerful Smile vs Angry Shout!)
+  // 11. Dynamic Mama Reaction Bubble (Lower-Middle Tea Stall Counter Zone, above thumb buttons)
+  let mamaBottomY = counterTopY + 42;
   if (state.mamaShoutText) {
-    drawMamaShoutBanner(ctx, width, counterTopY, state.mamaShoutText, state.mamaMood, isCompact, t);
+    mamaBottomY = drawMamaShoutBanner(
+      ctx,
+      width,
+      height,
+      counterTopY,
+      bottomReservePx,
+      state.mamaShoutText,
+      state.mamaMood,
+      isCompact,
+      t
+    );
   }
 
-  // 12. Moral Tip Banner (Educational Takeaway)
+  // 12. Moral Tip Banner (Educational Takeaway — cleanly visible without overlapping Mama or thumb buttons)
   if (state.moralToastText) {
-    drawMoralBanner(ctx, width, counterTopY, state.moralToastText, isCompact);
+    drawMoralBanner(
+      ctx,
+      width,
+      height,
+      counterTopY,
+      bottomReservePx,
+      state.mamaShoutText ? mamaBottomY + 6 : counterTopY + 44,
+      state.moralToastText,
+      isCompact
+    );
   }
 
   // 13. Giant Cartoon Slap Hand & "ঠাস!! THWACK!"
@@ -614,11 +670,11 @@ function drawCleanCounter(
   ctx.fillRect(0, counterTopY + 6, width, 3);
 
   // Decorative Brass Kettle on left side of counter
-  const kx = isCompact ? 54 : Math.max(85, width * 0.16);
-  const ky = counterTopY + 22;
+  const kx = Math.max(46, width * 0.14);
+  const ky = counterTopY + 20;
   ctx.save();
   ctx.translate(kx, ky);
-  ctx.scale(isCompact ? 0.78 : 1, isCompact ? 0.78 : 1);
+  ctx.scale(isCompact ? 0.74 : 0.84, isCompact ? 0.74 : 0.84);
   // Blue gas stove flame
   ctx.fillStyle = '#334155';
   drawRoundedRect(ctx, -24, 10, 48, 9, 3);
@@ -643,11 +699,11 @@ function drawCleanCounter(
   ctx.restore();
 
   // Decorative Crispy Singara Plate on right side of counter
-  const px = isCompact ? width - 56 : Math.min(width - 85, width * 0.84);
-  const py = counterTopY + 24;
+  const px = Math.min(width - 48, width * 0.86);
+  const py = counterTopY + 22;
   ctx.save();
   ctx.translate(px, py);
-  ctx.scale(isCompact ? 0.82 : 1, isCompact ? 0.82 : 1);
+  ctx.scale(isCompact ? 0.78 : 0.88, isCompact ? 0.78 : 0.88);
   ctx.fillStyle = '#F8FAFC';
   ctx.strokeStyle = '#1A0F0A';
   ctx.lineWidth = 2.4;
@@ -1700,16 +1756,16 @@ function drawTopComicBubble(
     char.talkingTimer > 0
       ? Math.abs(Math.sin(t * (isChadabazThreat ? 20 : 14))) * 3.5
       : Math.sin(t * 2.5) * 1.2;
-  const bw = Math.min(width - 24, isCompact ? width - 24 : 580);
+  const bw = Math.min(width - 20, 448);
   const bx = (width - bw) / 2 + jitterX;
   const by = topY - bounce;
 
-  const fontSize = isCompact ? 14.5 : 17.5;
+  const fontSize = isCompact ? 14 : 15.5;
   ctx.font = `700 ${fontSize}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, char.speechBn, bw - 34);
-  const lineH = isCompact ? 20 : 24;
+  const lines = wrapTextLines(ctx, char.speechBn, bw - 30);
+  const lineH = isCompact ? 19 : 21;
   const headerH = 26;
-  const bh = headerH + lines.length * lineH + 22;
+  const bh = headerH + lines.length * lineH + 18;
 
   // Hard Comic Offset Shadow
   ctx.fillStyle = '#1A0F0A';
@@ -1783,22 +1839,27 @@ function drawTopComicBubble(
 function drawMamaShoutBanner(
   ctx: CanvasRenderingContext2D,
   width: number,
+  height: number,
   counterTopY: number,
+  bottomReservePx: number,
   text: string,
   mamaMood: MamaMood,
   isCompact: boolean,
   t: number
-) {
+): number {
   const isAngry = mamaMood === 'angry';
   ctx.save();
-  const bw = Math.min(width - 24, 620);
+  const bw = Math.min(width - 20, 448);
   const fullText = `মামা: "${text}"`;
-  ctx.font = `700 ${isCompact ? 12.5 : 14.5}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, fullText, bw - 68);
-  const lineH = isCompact ? 16.5 : 19.5;
-  const bh = Math.max(52, lines.length * lineH + 20);
+  ctx.font = `700 ${isCompact ? 12.5 : 13.5}px "Hind Siliguri", sans-serif`;
+  const lines = wrapTextLines(ctx, fullText, bw - 64);
+  const lineH = isCompact ? 16.5 : 18;
+  const bh = Math.max(52, lines.length * lineH + 18);
   const bx = (width - bw) / 2;
-  const by = counterTopY - bh - 12;
+  const bounce = Math.sin(t * (isAngry ? 12 : 6)) * 1.8;
+  const preferredY = counterTopY + 44;
+  const maxSafeY = Math.max(counterTopY + 8, height - bottomReservePx - bh - 6);
+  const by = Math.min(preferredY, maxSafeY) + bounce;
 
   ctx.fillStyle = '#1A0F0A';
   drawRoundedRect(ctx, bx + 4, by + 4, bw, bh, 14);
@@ -1866,26 +1927,35 @@ function drawMamaShoutBanner(
   ctx.textBaseline = 'middle';
   const startY = by + bh / 2 - ((lines.length - 1) * lineH) / 2;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + 20 + (bw - 24) / 2, startY + idx * lineH, bw - 64);
+    ctx.fillText(line, bx + 20 + (bw - 24) / 2, startY + idx * lineH, bw - 62);
   });
   ctx.restore();
+  return by + bh;
 }
 
 function drawMoralBanner(
   ctx: CanvasRenderingContext2D,
   width: number,
-  counterTopY: number,
+  height: number,
+  _counterTopY: number,
+  bottomReservePx: number,
+  desiredTopY: number,
   text: string,
   isCompact: boolean
 ) {
   ctx.save();
-  const bw = Math.min(width - 24, 580);
-  ctx.font = `700 ${isCompact ? 12 : 13.5}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, `শিক্ষা: ${text}`, bw - 26).slice(0, 2);
-  const lineH = isCompact ? 16 : 18;
-  const bh = lines.length * lineH + 16;
+  const bw = Math.min(width - 24, 440);
+  ctx.font = `700 ${isCompact ? 11.5 : 12.5}px "Hind Siliguri", sans-serif`;
+  const lines = wrapTextLines(ctx, `শিক্ষা: ${text}`, bw - 22).slice(0, 2);
+  const lineH = isCompact ? 15 : 16.5;
+  const bh = lines.length * lineH + 14;
+  // Skip drawing if Mama's reaction banner already occupies the counter above thumb buttons
+  if (desiredTopY + bh > height - bottomReservePx - 4) {
+    ctx.restore();
+    return;
+  }
   const bx = (width - bw) / 2;
-  const by = counterTopY + 10;
+  const by = desiredTopY;
 
   ctx.fillStyle = '#065F46';
   ctx.strokeStyle = '#6EE7B7';
@@ -1899,7 +1969,7 @@ function drawMoralBanner(
   ctx.textBaseline = 'middle';
   const startY = by + bh / 2 - ((lines.length - 1) * lineH) / 2;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + bw / 2, startY + idx * lineH, bw - 20);
+    ctx.fillText(line, bx + bw / 2, startY + idx * lineH, bw - 18);
   });
   ctx.restore();
 }

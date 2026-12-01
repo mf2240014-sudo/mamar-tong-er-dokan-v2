@@ -1,5 +1,15 @@
-const CACHE_NAME = 'mamar-tong-dokan-v1';
-const CORE_ASSETS = ['/', '/index.html', '/manifest.json', '/apple-touch-icon.png', '/download (1).jfif'];
+const CACHE_NAME = 'mamar-tong-dokan-v4';
+const CORE_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+  '/apple-touch-icon.png',
+  '/download (1).jfif',
+  '/splash-portrait.png.jfif',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

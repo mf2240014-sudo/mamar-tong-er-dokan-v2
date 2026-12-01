@@ -59,7 +59,7 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-lg border border-amber-300/60">
+    <div className="absolute top-14 left-3 z-40 flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-lg border border-amber-300/60 pointer-events-none">
       <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
       <span>অফলাইন মোড · Offline Ready</span>
     </div>

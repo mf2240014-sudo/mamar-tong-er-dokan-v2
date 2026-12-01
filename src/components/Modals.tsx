@@ -41,7 +41,7 @@ export const HighScoresModal: React.FC<HighScoresModalProps> = ({
       aria-modal="true"
       aria-labelledby="highscores-title"
     >
-      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-[448px] shadow-2xl overflow-hidden text-[#1F1915]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-amber-600" aria-hidden="true" />
@@ -149,7 +149,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, onClose }) => {
       aria-modal="true"
       aria-labelledby="rules-title"
     >
-      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-[448px] shadow-2xl overflow-hidden text-[#1F1915]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
           <div className="flex items-center gap-2.5">
             <BookOpen className="w-5 h-5 text-amber-600" aria-hidden="true" />
@@ -226,7 +226,7 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
       aria-modal="true"
       aria-labelledby="legal-modal-title"
     >
-      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden text-[#1F1915]">
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-[448px] shadow-2xl overflow-hidden text-[#1F1915]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
           <div className="flex items-center gap-2.5">
             {mode === 'privacy' ? (
@@ -469,7 +469,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
       aria-modal="true"
       aria-labelledby="audio-settings-title"
     >
-      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-[#1F1915]">
+      <div className="bg-[#FFFDF7] border-2 border-amber-400 rounded-2xl w-full max-w-[448px] shadow-2xl overflow-hidden text-[#1F1915]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
           <div className="flex items-center gap-2.5">
             <Volume2 className="w-5 h-5 text-amber-700" aria-hidden="true" />

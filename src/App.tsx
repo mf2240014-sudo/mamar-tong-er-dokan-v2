@@ -43,12 +43,17 @@ import {
   addCareerCash,
   clearHighScores,
   getCareerTotalCash,
+  getLobbyLevelInfo,
   getSavedPlayerName,
   loadHighScores,
   saveHighScore,
   savePlayerName,
 } from './utils/storage';
-import { SceneRenderResult, renderFaceToFaceScene } from './utils/canvasRenderer';
+import {
+  SceneRenderResult,
+  getPortraitSceneMetrics,
+  renderFaceToFaceScene,
+} from './utils/canvasRenderer';
 import {
   AudioSettingsModal,
   HighScoresModal,
@@ -178,6 +183,7 @@ function createRainDrops(width: number, height: number, count: number = 95): Rai
 }
 
 export default function App() {
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timerBarRef = useRef<HTMLDivElement | null>(null);
 
@@ -246,8 +252,8 @@ export default function App() {
   const bubbleHitRef = useRef<SceneRenderResult>({ bubbleRect: null, replayBtnRect: null });
 
   const worldRef = useRef<WorldRuntime>({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
-    height: typeof window !== 'undefined' ? window.innerHeight : 720,
+    width: typeof window !== 'undefined' ? Math.min(480, window.innerWidth) : 420,
+    height: typeof window !== 'undefined' ? window.innerHeight : 760,
     timeSec: 0,
     character: null,
     policeOfficer: {
@@ -325,6 +331,7 @@ export default function App() {
   }, [activeButtons]);
 
   const currentRank = getRankForRespect(respectPoints);
+  const lobbyLevelInfo = getLobbyLevelInfo(careerTotalCash);
   const topSavedScore = highScores.length > 0 ? highScores[0].totalTaka : 0;
   const displayBestScore = Math.max(topSavedScore, totalTaka);
 
@@ -391,8 +398,8 @@ export default function App() {
 
   const spawnFlyingCoins = useCallback((startX: number, startY: number, count: number) => {
     const w = worldRef.current.width;
-    const targetX = Math.min(w * 0.65, Math.max(200, w * 0.52));
-    const targetY = 30;
+    const targetX = Math.max(120, w - 76);
+    const targetY = 26;
     for (let i = 0; i < count; i++) {
       worldRef.current.coins.push({
         id: `${Date.now()}-${i}-${Math.random()}`,
@@ -989,9 +996,7 @@ export default function App() {
       }
 
       const enc = char.encounter;
-      const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
-      const charScale = Math.min(2.35, Math.max(1.65, w.height / 340));
-      const faceY = counterTopY - 82 * charScale;
+      const { counterTopY, faceY } = getPortraitSceneMetrics(w.width, w.height);
 
       setActiveButtons(null);
       setIsChadabazStage(false);
@@ -1933,7 +1938,7 @@ export default function App() {
       return;
     }
 
-    const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+    const { counterTopY } = getPortraitSceneMetrics(w.width, w.height);
     soundEngine.stopSpeech();
     setActiveButtons(null);
     setIsChadabazStage(false);
@@ -1968,14 +1973,16 @@ export default function App() {
     );
   }, [loseLifeAndPenalize]);
 
-  // Canvas resize + high-DPI scaling
+  // Canvas resize + high-DPI scaling (scoped to centered portrait frame)
   useEffect(() => {
     const syncSize = () => {
       const canvas = canvasRef.current;
+      const frame = frameRef.current;
       if (!canvas) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const width = frame ? frame.clientWidth : Math.min(480, window.innerWidth);
+      const height = frame ? frame.clientHeight : window.innerHeight;
+      if (width <= 0 || height <= 0) return;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       worldRef.current.width = width;
@@ -1991,8 +1998,18 @@ export default function App() {
       }
     };
     syncSize();
+    const ro =
+      typeof ResizeObserver !== 'undefined' && frameRef.current
+        ? new ResizeObserver(() => syncSize())
+        : null;
+    if (ro && frameRef.current) {
+      ro.observe(frameRef.current);
+    }
     window.addEventListener('resize', syncSize);
-    return () => window.removeEventListener('resize', syncSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncSize);
+    };
   }, []);
 
   // Main 60fps Canvas Loop + Decision Countdown Timer
@@ -2035,8 +2052,8 @@ export default function App() {
         }
 
         // Traffic
-        const roadY = Math.round(w.height * 0.27);
-        const sidewalkY = Math.round(w.height * 0.44);
+        const sceneMetrics = getPortraitSceneMetrics(w.width, w.height);
+        const { roadY, sidewalkY, counterTopY } = sceneMetrics;
         w.trafficSpawnTimer -= dt;
         if (w.trafficSpawnTimer <= 0 && w.traffic.length < 3) {
           w.trafficSpawnTimer = 3.2 + Math.random() * 2.5;
@@ -2070,9 +2087,7 @@ export default function App() {
         w.steamTimer -= dt;
         if (w.steamTimer <= 0) {
           w.steamTimer = 0.18;
-          const isCompact = w.width < 640;
-          const counterTopY = Math.round(w.height * (isCompact ? 0.69 : 0.72));
-          const kx = isCompact ? 54 : Math.max(85, w.width * 0.16);
+          const kx = Math.max(46, w.width * 0.14);
           w.particles.push({
             x: kx + (Math.random() - 0.5) * 14,
             y: counterTopY + 2,
@@ -2208,7 +2223,7 @@ export default function App() {
                     active: true,
                     x: w.width + 70,
                     y: 0,
-                    targetX: Math.min(w.width - 70, char.x + 82),
+                    targetX: Math.min(w.width - 56, char.x + Math.min(76, w.width * 0.21)),
                     phase: 'rushing_in',
                     walkPhase: 0,
                     shoutTimer: 4.5,
@@ -2290,9 +2305,7 @@ export default function App() {
                   seq.active = false;
                   seq.charRef = null;
 
-                  const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
-                  const charScale = Math.min(2.35, Math.max(1.65, w.height / 340));
-                  const faceY = counterTopY - 82 * charScale;
+                  const { counterTopY, faceY } = getPortraitSceneMetrics(w.width, w.height);
 
                   awardSuccess(
                     char.encounter.rewardTaka,
@@ -2343,7 +2356,7 @@ export default function App() {
               w.dustTrailTimer -= dt;
               if (w.dustTrailTimer <= 0) {
                 w.dustTrailTimer = 0.055;
-                const counterTopY = Math.round(w.height * (w.width < 640 ? 0.69 : 0.72));
+                const { counterTopY } = getPortraitSceneMetrics(w.width, w.height);
                 const life = 0.48 + Math.random() * 0.25;
                 w.juiceParticles.push({
                   kind: 'dust_cloud',
@@ -2362,7 +2375,7 @@ export default function App() {
               }
             }
             if (w.policeOfficer.active && w.policeOfficer.phase === 'escorting_out') {
-              w.policeOfficer.x = char.x + 76;
+              w.policeOfficer.x = char.x + Math.min(72, w.width * 0.2);
               w.policeOfficer.walkPhase += dt * 24;
             }
             if (p >= 1 && !w.advancePending) {
@@ -2501,21 +2514,29 @@ export default function App() {
     );
   };
 
+  const getCanvasLocalPoint = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return { x: clientX, y: clientY };
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  };
+
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (gameState !== 'PLAYING') {
       if (hoveringBubble) setHoveringBubble(false);
       return;
     }
+    const pt = getCanvasLocalPoint(e.clientX, e.clientY);
     const { bubbleRect, replayBtnRect } = bubbleHitRef.current;
     const over =
-      pointInsideRect(e.clientX, e.clientY, replayBtnRect) ||
-      pointInsideRect(e.clientX, e.clientY, bubbleRect);
+      pointInsideRect(pt.x, pt.y, replayBtnRect) ||
+      pointInsideRect(pt.x, pt.y, bubbleRect);
     if (over !== hoveringBubble) setHoveringBubble(over);
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (gameState !== 'PLAYING') return;
-    swipeStartRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
+    const pt = getCanvasLocalPoint(e.clientX, e.clientY);
+    swipeStartRef.current = { x: pt.x, y: pt.y, time: performance.now() };
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -2523,8 +2544,9 @@ export default function App() {
       swipeStartRef.current = null;
       return;
     }
-    const dx = e.clientX - swipeStartRef.current.x;
-    const dy = e.clientY - swipeStartRef.current.y;
+    const pt = getCanvasLocalPoint(e.clientX, e.clientY);
+    const dx = pt.x - swipeStartRef.current.x;
+    const dy = pt.y - swipeStartRef.current.y;
     const dt = performance.now() - swipeStartRef.current.time;
     swipeStartRef.current = null;
 
@@ -2536,8 +2558,8 @@ export default function App() {
     if (Math.hypot(dx, dy) < 16) {
       const { bubbleRect, replayBtnRect } = bubbleHitRef.current;
       if (
-        pointInsideRect(e.clientX, e.clientY, replayBtnRect) ||
-        pointInsideRect(e.clientX, e.clientY, bubbleRect)
+        pointInsideRect(pt.x, pt.y, replayBtnRect) ||
+        pointInsideRect(pt.x, pt.y, bubbleRect)
       ) {
         replayActiveSpeech();
       }
@@ -2628,456 +2650,519 @@ export default function App() {
   };
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden select-none bg-[#171130] text-[#FFFDF7]">
-      {/* Full-Screen 2.5D Dhaka Tong Dokan Canvas */}
-      <canvas
-        ref={canvasRef}
-        onPointerMove={handleCanvasPointerMove}
-        onPointerDown={handleCanvasPointerDown}
-        onPointerUp={handleCanvasPointerUp}
-        onPointerCancel={() => {
-          swipeStartRef.current = null;
-        }}
-        className={`fixed inset-0 w-full h-full touch-none block ${
-          hoveringBubble ? 'cursor-pointer' : ''
-        }`}
-      />
-
-      {/* Endless Arcade Top HUD Bar */}
-      {gameState !== 'TITLE_MENU' && (
-        <header className="fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 py-2 bg-[#171130]/82 backdrop-blur-md border-b border-amber-400/25">
-          {/* Left Zone: 3 Tea Cup Lives + Rank + Respect + Hot Combo */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {/* 3 Tea Cup Lives */}
-            <div
-              className="flex items-center gap-0.5 text-base sm:text-lg tracking-tight shrink-0"
-              aria-label={`Lives remaining: ${lives} of ${MAX_LIVES}`}
-            >
-              {Array.from({ length: MAX_LIVES }).map((_, idx) => (
-                <span
-                  key={idx}
-                  className={idx < lives ? 'opacity-100 scale-100 transition-transform' : 'opacity-85'}
-                >
-                  {idx < lives ? '☕' : '💔'}
-                </span>
-              ))}
-            </div>
-
-            <span className="text-amber-300/40 hidden sm:inline" aria-hidden="true">
-              ·
-            </span>
-
-            {/* Respect Points & Rank */}
-            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-amber-200 min-w-0">
-              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-              <span className="font-mono tabular-nums shrink-0">{respectPoints}</span>
-              <span className="hidden md:inline text-amber-100/85 truncate max-w-[190px]">
-                · {currentRank.titleBn}
-              </span>
-            </div>
-
-            {/* Hot Combo Streak */}
-            {combo >= 2 && (
-              <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-orange-300 shrink-0">
-                <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
-                <span className="font-mono tabular-nums">{combo}x</span>
-              </span>
-            )}
-
-            {/* Monsoon Rain Active Indicator */}
-            {isRaining && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-sky-300 shrink-0">
-                <CloudRain className="w-3.5 h-3.5" />
-                <span>২x বৃষ্টি বোনাস</span>
-              </span>
-            )}
-
-            {/* Midnight Bonus Active Indicator */}
-            {isMidnightBonus && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-amber-300 shrink-0">
-                <Moon className="w-3.5 h-3.5" />
-                <span>২x মিডনাইট বোনাস</span>
-              </span>
-            )}
-          </div>
-
-          {/* Right Zone: Taka + Best + Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="px-2.5 py-1 rounded-lg bg-emerald-600/90 border border-emerald-300/40 text-white font-mono tabular-nums font-bold text-xs sm:text-sm">
-              ৳ {totalTaka}
-            </div>
-
-            <div className="hidden lg:flex items-center gap-1 text-amber-200/90 font-mono tabular-nums text-xs px-1.5">
-              <Trophy className="w-3.5 h-3.5 text-amber-300" />
-              <span>৳ {displayBestScore}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowRules(true)}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 transition-colors cursor-pointer"
-              aria-label="খেলার নিয়ম"
-            >
-              <BookOpen className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleMute}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 transition-colors cursor-pointer"
-              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-            >
-              {isMuted ? (
-                <VolumeX className="w-4 h-4 text-red-300" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-emerald-300" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.stopSpeech();
-                if (gameState === 'PAUSED') {
-                  resumeGame();
-                } else {
-                  setGameState('PAUSED');
-                }
-              }}
-              className="p-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#1F1915] transition-colors cursor-pointer"
-              aria-label={gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
-            >
-              {gameState === 'PAUSED' ? (
-                <Play className="w-4 h-4 fill-current" />
-              ) : (
-                <Pause className="w-4 h-4 fill-current" />
-              )}
-            </button>
-          </div>
-        </header>
-      )}
-
-      {/* Live Rank Promotion Toast */}
-      {gameState === 'PLAYING' && rankUpBanner && (
-        <div className="fixed top-14 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
-          <div className="px-4 py-1.5 rounded-xl bg-amber-500 text-[#1F1915] border-2 border-[#1A0F0A] shadow-lg font-bold text-xs sm:text-sm">
-            {rankUpBanner}
-          </div>
-        </div>
-      )}
-
-      {/* Chadabaz Swipe Hint */}
-      {gameState === 'PLAYING' && isChadabazStage && activeButtons && (
-        <div className="fixed bottom-32 sm:bottom-36 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-zinc-900/95 border-2 border-amber-400 text-amber-200 text-xs sm:text-sm font-bold shadow-lg">
-            <Hand className="w-4 h-4 text-amber-300" />
-            <span>স্ক্রিনে সোয়াইপ করো অথবা সঠিক বাটন চাপো!</span>
-          </div>
-        </div>
-      )}
-
-      {/* Decision Timer Bar + 2 Neutral Dark-Grey Buttons (NO color hints!) */}
-      {gameState === 'PLAYING' && activeButtons && (
-        <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-20 flex flex-col items-center px-3 sm:px-6 gap-2">
-          {/* Sleek Countdown Timer Bar above the buttons */}
-          <div className="w-full max-w-xl flex items-center gap-2.5 bg-[#171130]/90 border border-zinc-600/80 rounded-xl px-3 py-1.5 shadow-md">
-            <div className="flex items-center gap-1 shrink-0 text-xs font-mono tabular-nums font-bold">
-              <Timer
-                className={`w-3.5 h-3.5 ${
-                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
-                    ? 'text-amber-300'
-                    : timerUrgent
-                    ? 'text-red-400'
-                    : 'text-zinc-200'
-                }`}
-              />
-              <span
-                className={
-                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
-                    ? 'text-amber-200'
-                    : timerUrgent
-                    ? 'text-red-400'
-                    : 'text-zinc-100'
-                }
-              >
-                {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
-                  ? 'শুনো...'
-                  : `${timerDisplaySec.toFixed(1)}s`}
-              </span>
-            </div>
-
-            <div className="flex-1 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
-              <div
-                ref={timerBarRef}
-                className={`h-full origin-left transition-colors duration-150 ${
-                  isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
-                    ? 'bg-amber-400/70'
-                    : timerUrgent
-                    ? 'bg-red-500'
-                    : 'bg-amber-400'
-                }`}
-                style={{ transform: 'scaleX(1)' }}
-              />
-            </div>
-
-            <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
-              #{encounterIdx + 1}
-            </span>
-          </div>
-
-          {/* Dual Identical Dark-Grey Action Buttons (bg-zinc-700 border-zinc-500) */}
-          <div className="grid grid-cols-2 gap-3 w-full max-w-xl">
-            {activeButtons.map((btn) => (
-              <button
-                key={btn.id}
-                type="button"
-                onClick={() => handleDecision(btn.id, 1)}
-                className="min-h-[64px] sm:min-h-[72px] px-3 sm:px-5 py-2.5 rounded-2xl bg-zinc-700 hover:bg-zinc-600 border-[3px] border-zinc-500 text-white shadow-[0_5px_0_#18181B] active:translate-y-1 active:shadow-[0_1px_0_#18181B] font-bold text-sm sm:text-lg leading-snug transition-all cursor-pointer"
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* FREE FIRE-STYLE LAUNCH SPLASH & LOADING SCREEN */}
-      {showSplash && (
-        <LaunchSplash
-          onEnterLobby={() => {
-            soundEngine.unlockAudio();
-            soundEngine.playTap();
-            setShowSplash(false);
+    <div className="relative h-dvh w-screen overflow-hidden select-none bg-[#120d16] text-[#FFFDF7] flex items-center justify-center">
+      {/* Wide PC Screen Blurred Backdrop of GTA-Style Artwork */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden hidden sm:block">
+        <img
+          src="/download (1).jfif"
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center scale-110 blur-xl opacity-55"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
           }}
         />
-      )}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(18, 13, 22, 0.35) 0%, rgba(10, 7, 14, 0.88) 75%, rgba(0, 0, 0, 0.96) 100%)',
+          }}
+        />
+      </div>
 
-      {/* TITLE / LOBBY SCREEN OVERLAY */}
-      {!showSplash && gameState === 'TITLE_MENU' && (
-        <div className="fixed inset-0 z-30 flex flex-col items-center justify-between p-3 sm:p-5 overflow-y-auto">
-          {/* GTA-style Start Screen Artwork Background + Sleek Dark Gradient Overlay */}
-          <img
-            src="/download (1).jfif"
-            alt="মামার টং দোকান আর্টওয়ার্ক"
-            referrerPolicy="no-referrer"
-            className="fixed inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
-          />
-          <div className="fixed inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/85 pointer-events-none" />
+      {/* Centered Upright Portrait Mobile Game Frame (Full-screen on phone, max-w-[480px] on PC) */}
+      <div
+        ref={frameRef}
+        className="relative w-full max-w-[480px] h-dvh overflow-hidden bg-[#171130] sm:border-x-2 sm:border-amber-500/35 sm:shadow-[0_0_60px_rgba(0,0,0,0.85)] flex flex-col"
+      >
+        {/* Full-Frame 2.5D Dhaka Tong Dokan Canvas */}
+        <canvas
+          ref={canvasRef}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={() => {
+            swipeStartRef.current = null;
+          }}
+          className={`absolute inset-0 w-full h-full touch-none block ${
+            hoveringBubble ? 'cursor-pointer' : ''
+          }`}
+        />
 
-          {/* Top Lobby Row: Top-Left Free Fire Profile Banner + Top-Right Audio Controls */}
-          <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col sm:flex-row items-start justify-between gap-3">
-            <LobbyProfileBanner
-              playerName={playerName}
-              onChangeName={handleNameChange}
-              careerTotalCash={careerTotalCash}
-              bestScore={topSavedScore}
-            />
-
-            <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-start shrink-0">
-              <button
-                type="button"
-                onClick={handleSirenTest}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/85 hover:bg-blue-500 border border-blue-300/60 text-white text-xs font-bold transition-colors cursor-pointer"
+        {/* Compact Portrait Top Bar HUD: Profile Badge · Reputation Hearts · Timer/Score · Cash */}
+        {gameState !== 'TITLE_MENU' && (
+          <header className="absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-1.5 px-2.5 pt-[max(0.45rem,env(safe-area-inset-top))] pb-2 bg-[#171130]/88 backdrop-blur-md border-b border-amber-400/30">
+            {/* Left: Profile Badge + Reputation Hearts/Cups + Score */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              {/* Compact Profile Badge */}
+              <div
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-stone-900/90 border border-amber-500/55 shrink-0"
+                title={`${playerName} · LV.${lobbyLevelInfo.level}`}
               >
-                <span>🚓 সাইরেন টেস্ট</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAudioModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 text-xs font-bold transition-colors cursor-pointer"
+                <span className="text-[10px] font-mono tabular-nums font-bold px-1 py-0.5 rounded bg-amber-400 text-[#1A0F0A] leading-none">
+                  LV.{lobbyLevelInfo.level}
+                </span>
+                <span className="hidden min-[400px]:inline text-[11px] font-bold text-amber-100 truncate max-w-[54px]">
+                  {playerName}
+                </span>
+              </div>
+
+              {/* Reputation Hearts / Tea Cup Lives */}
+              <div
+                className="flex items-center gap-0.5 text-sm tracking-tight shrink-0"
+                aria-label={`Lives remaining: ${lives} of ${MAX_LIVES}`}
               >
-                <Music className="w-4 h-4" />
-                <span>ভয়েস স্টুডিও</span>
-              </button>
+                {Array.from({ length: MAX_LIVES }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={idx < lives ? 'opacity-100 scale-100 transition-transform' : 'opacity-85'}
+                  >
+                    {idx < lives ? '☕' : '💔'}
+                  </span>
+                ))}
+              </div>
+
+              {/* Respect / Score */}
+              <div className="flex items-center gap-0.5 text-xs font-bold text-amber-200 shrink-0">
+                <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
+                <span className="font-mono tabular-nums">{respectPoints}</span>
+              </div>
+
+              {/* Hot Combo Streak */}
+              {combo >= 2 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-orange-300 shrink-0">
+                  <Flame className="w-3 h-3 text-orange-400 fill-orange-400" />
+                  <span className="font-mono tabular-nums">{combo}x</span>
+                </span>
+              )}
+
+              {/* Active Bonus Badges */}
+              {isRaining && (
+                <span
+                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-sky-300 shrink-0"
+                  title="২x বৃষ্টি বোনাস"
+                >
+                  <CloudRain className="w-3.5 h-3.5" />
+                  <span className="hidden min-[420px]:inline">২x</span>
+                </span>
+              )}
+              {isMidnightBonus && (
+                <span
+                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-300 shrink-0"
+                  title="২x মিডনাইট বোনাস"
+                >
+                  <Moon className="w-3.5 h-3.5" />
+                  <span className="hidden min-[420px]:inline">২x</span>
+                </span>
+              )}
+            </div>
+
+            {/* Right: Live Timer + Cash + Mute + Pause */}
+            <div className="flex items-center gap-1 shrink-0">
+              {activeButtons && (
+                <div
+                  className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-mono tabular-nums font-bold text-[11px] border ${
+                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      : timerUrgent
+                      ? 'bg-red-500/25 border-red-400/70 text-red-200'
+                      : 'bg-white/10 border-white/15 text-zinc-100'
+                  }`}
+                >
+                  <Timer className="w-3 h-3" />
+                  <span>
+                    {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                      ? '...'
+                      : `${timerDisplaySec.toFixed(1)}`}
+                  </span>
+                </div>
+              )}
+
+              <div className="px-2 py-0.5 rounded-lg bg-emerald-600/95 border border-emerald-300/45 text-white font-mono tabular-nums font-bold text-xs">
+                ৳{totalTaka}
+              </div>
+
               <button
                 type="button"
                 onClick={toggleMute}
-                className="p-2 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 transition-colors cursor-pointer"
                 aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
               >
-                {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {isMuted ? (
+                  <VolumeX className="w-4 h-4 text-red-300" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-emerald-300" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.stopSpeech();
+                  if (gameState === 'PAUSED') {
+                    resumeGame();
+                  } else {
+                    setGameState('PAUSED');
+                  }
+                }}
+                className="p-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#1F1915] transition-colors cursor-pointer"
+                aria-label={gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
+              >
+                {gameState === 'PAUSED' ? (
+                  <Play className="w-4 h-4 fill-current" />
+                ) : (
+                  <Pause className="w-4 h-4 fill-current" />
+                )}
               </button>
             </div>
-          </div>
+          </header>
+        )}
 
-          <div className="relative z-10 w-full max-w-md bg-[#FFFDF7]/95 backdrop-blur-sm text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_12px_32px_rgba(0,0,0,0.65),0_10px_0_#1A0F0A] overflow-hidden my-3">
-            <div className="rickshaw-awning h-3 w-full border-b-2 border-[#1A0F0A]" />
-            <div className="p-5 sm:p-6 text-center space-y-3.5">
-              <div>
-                <p className="text-xs font-bold text-red-700 mb-1">
-                  ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ☕☕☕
-                </p>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1915] leading-tight">
-                  মামার টং দোকান
-                </h1>
-                <p className="text-sm text-amber-900/75 font-semibold mt-1">
-                  চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, বৃষ্টিতে ২x কামাও আর চাঁদাবাজকে থাপ্পড় দাও!
-                </p>
+        {/* Live Rank Promotion Toast */}
+        {gameState === 'PLAYING' && rankUpBanner && (
+          <div className="absolute top-14 inset-x-0 z-20 flex justify-center pointer-events-none px-3">
+            <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-[#1F1915] border-2 border-[#1A0F0A] shadow-lg font-bold text-xs">
+              {rankUpBanner}
+            </div>
+          </div>
+        )}
+
+        {/* Chadabaz Swipe Hint */}
+        {gameState === 'PLAYING' && isChadabazStage && activeButtons && (
+          <div className="absolute bottom-[142px] inset-x-0 z-20 flex justify-center pointer-events-none px-3">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-zinc-900/95 border-2 border-amber-400 text-amber-200 text-xs font-bold shadow-lg">
+              <Hand className="w-4 h-4 text-amber-300" />
+              <span>স্ক্রিনে সোয়াইপ করো অথবা সঠিক বাটন চাপো!</span>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Thumb Zone: Timer Bar + Large Side-by-Side One-Thumb Action Buttons */}
+        {gameState === 'PLAYING' && activeButtons && (
+          <div className="absolute bottom-0 inset-x-0 z-20 flex flex-col items-center px-3 pt-2 pb-[max(0.85rem,env(safe-area-inset-bottom))] gap-2 bg-gradient-to-t from-[#120d16]/95 via-[#171130]/75 to-transparent">
+            {/* Countdown Timer Progress Bar */}
+            <div className="w-full flex items-center gap-2 bg-[#171130]/92 border border-zinc-600/80 rounded-xl px-2.5 py-1 shadow-md">
+              <div className="flex items-center gap-1 shrink-0 text-xs font-mono tabular-nums font-bold">
+                <Timer
+                  className={`w-3.5 h-3.5 ${
+                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                      ? 'text-amber-300'
+                      : timerUrgent
+                      ? 'text-red-400'
+                      : 'text-zinc-200'
+                  }`}
+                />
+                <span
+                  className={
+                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                      ? 'text-amber-200'
+                      : timerUrgent
+                      ? 'text-red-400'
+                      : 'text-zinc-100'
+                  }
+                >
+                  {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    ? 'শুনো...'
+                    : `${timerDisplaySec.toFixed(1)}s`}
+                </span>
               </div>
+
+              <div className="flex-1 h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  ref={timerBarRef}
+                  className={`h-full origin-left transition-colors duration-150 ${
+                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                      ? 'bg-amber-400/70'
+                      : timerUrgent
+                      ? 'bg-red-500'
+                      : 'bg-amber-400'
+                  }`}
+                  style={{ transform: 'scaleX(1)' }}
+                />
+              </div>
+
+              <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
+                #{encounterIdx + 1}
+              </span>
+            </div>
+
+            {/* Dual Identical Dark-Grey Thumb-Friendly Action Buttons (NO color hints!) */}
+            <div className="grid grid-cols-2 gap-2.5 w-full">
+              {activeButtons.map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => handleDecision(btn.id, 1)}
+                  className="min-h-[72px] px-3 py-2.5 rounded-2xl bg-zinc-700 hover:bg-zinc-600 border-[3px] border-zinc-500 text-white shadow-[0_5px_0_#18181B] active:translate-y-1 active:shadow-[0_1px_0_#18181B] font-bold text-[15px] leading-snug transition-all cursor-pointer"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* FREE FIRE-STYLE LAUNCH SPLASH & LOADING SCREEN */}
+        {showSplash && (
+          <LaunchSplash
+            onEnterLobby={() => {
+              soundEngine.unlockAudio();
+              soundEngine.playTap();
+              setShowSplash(false);
+            }}
+          />
+        )}
+
+        {/* UPRIGHT PORTRAIT TITLE / LOBBY SCREEN */}
+        {!showSplash && gameState === 'TITLE_MENU' && (
+          <div className="absolute inset-0 z-30 overflow-hidden">
+            {/* Portrait GTA-style Home Screen Artwork Background + Sleek Dark Gradient Overlay */}
+            <img
+              src="/splash-portrait.png.jfif"
+              alt="মামার টং দোকান আর্টওয়ার্ক"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallback) {
+                  img.dataset.fallback = '1';
+                  img.src = '/download (1).jfif';
+                } else {
+                  img.style.display = 'none';
+                }
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/85 pointer-events-none" />
+
+            <div className="relative z-10 h-full w-full flex flex-col items-center justify-between p-3.5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto">
+
+            {/* Top Lobby Zone: Free Fire Profile Banner + Compact Utility Row */}
+            <div className="relative z-10 w-full space-y-2">
+              <LobbyProfileBanner
+                playerName={playerName}
+                onChangeName={handleNameChange}
+                careerTotalCash={careerTotalCash}
+                bestScore={topSavedScore}
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleSirenTest}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600/85 hover:bg-blue-500 border border-blue-300/60 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <span>🚓 সাইরেন টেস্ট</span>
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAudioModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#171130]/85 hover:bg-[#171130] border border-amber-400/40 text-amber-200 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    <span>ভয়েস স্টুডিও</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    className="p-2 rounded-xl bg-[#171130]/85 hover:bg-[#171130] border border-amber-400/40 text-amber-200 transition-colors cursor-pointer"
+                    aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                  >
+                    {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Center Start Action Card */}
+            <div className="relative z-10 w-full bg-[#FFFDF7]/95 backdrop-blur-sm text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_12px_32px_rgba(0,0,0,0.65),0_8px_0_#1A0F0A] overflow-hidden my-2">
+              <div className="rickshaw-awning h-2.5 w-full border-b-2 border-[#1A0F0A]" />
+              <div className="p-4 sm:p-5 text-center space-y-3">
+                <div>
+                  <p className="text-[11px] font-bold text-red-700 mb-0.5">
+                    ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ☕☕☕
+                  </p>
+                  <h1 className="font-display text-2xl font-bold text-[#1F1915] leading-tight">
+                    মামার টং দোকান
+                  </h1>
+                  <p className="text-xs text-amber-900/80 font-semibold mt-1">
+                    চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, বৃষ্টিতে ২x কামাও আর চাঁদাবাজকে থাপ্পড় দাও!
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={startEndlessGame}
+                  className="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_5px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_1px_0_#1A0F0A] font-bold text-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Play className="w-5 h-5 fill-current" />
+                  <span>খেলা শুরু করুন</span>
+                </button>
+
+                <PWAInstallButton />
+
+                <button
+                  type="button"
+                  onClick={handleSoundTest}
+                  className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-white border-[2.5px] border-[#1A0F0A] shadow-[0_3px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>🔊 সাউন্ড টেস্ট (Test Sound)</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRules(true)}
+                    className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>খেলার নিয়ম</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowHighScores(true)}
+                    className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>সেরা স্কোর</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <footer className="relative z-10 flex flex-wrap items-center justify-center gap-4 text-[11px] text-amber-100/85 pb-0.5">
+              <button
+                type="button"
+                onClick={() => setLegalModal('about')}
+                className="hover:text-white underline underline-offset-2 cursor-pointer"
+              >
+                About
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModal('privacy')}
+                className="hover:text-white underline underline-offset-2 cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModal('terms')}
+                className="hover:text-white underline underline-offset-2 cursor-pointer"
+              >
+                Terms
+              </button>
+            </footer>
+            </div>
+          </div>
+        )}
+
+        {/* PAUSED OVERLAY */}
+        {gameState === 'PAUSED' && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+            <div className="w-full max-w-sm bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_8px_0_#1A0F0A] p-5 text-center space-y-2.5">
+              <h2 className="font-display text-2xl font-bold">বিরতি · Paused</h2>
+              <p className="text-xs text-amber-900/75 font-semibold">
+                {currentRank.titleBn} · মোট আয় ৳ {totalTaka} · ⭐ {respectPoints}
+              </p>
+
+              <button
+                type="button"
+                onClick={resumeGame}
+                className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_4px_0_#1A0F0A] font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>আবার শুরু করো · Resume</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowRules(true)}
+                className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>খেলার নিয়ম · How to Play</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAudioModal(true)}
+                className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Music className="w-4 h-4" />
+                <span>ভয়েস স্টুডিও (Record/Upload MP3)</span>
+              </button>
 
               <button
                 type="button"
                 onClick={startEndlessGame}
-                className="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_5px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_1px_0_#1A0F0A] font-bold text-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Play className="w-5 h-5 fill-current" />
-                <span>খেলা শুরু করুন</span>
+                <RotateCcw className="w-4 h-4" />
+                <span>নতুন কইরা শুরু · Restart</span>
               </button>
-
-              <PWAInstallButton />
 
               <button
                 type="button"
-                onClick={handleSoundTest}
-                className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-white border-[2.5px] border-[#1A0F0A] shadow-[0_3px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                onClick={returnToMenu}
+                className="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm cursor-pointer"
               >
-                <Volume2 className="w-4 h-4" />
-                <span>🔊 সাউন্ড টেস্ট (Test Sound)</span>
+                মূল মেনু · Main Menu
               </button>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowRules(true)}
-                  className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>খেলার নিয়ম</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowHighScores(true)}
-                  className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Trophy className="w-4 h-4" />
-                  <span>সেরা স্কোর</span>
-                </button>
-              </div>
             </div>
           </div>
+        )}
 
-          <footer className="relative z-10 flex flex-wrap items-center justify-center gap-4 text-xs text-amber-100/85 pb-1">
-            <button
-              type="button"
-              onClick={() => setLegalModal('about')}
-              className="hover:text-white underline underline-offset-2 cursor-pointer"
-            >
-              About
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalModal('privacy')}
-              className="hover:text-white underline underline-offset-2 cursor-pointer"
-            >
-              Privacy Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalModal('terms')}
-              className="hover:text-white underline underline-offset-2 cursor-pointer"
-            >
-              Terms
-            </button>
-          </footer>
-        </div>
-      )}
+        {/* GAME OVER VIRAL NEWSPAPER SHARE CARD: "দৈনিক টং সংবাদ (Daily Tong News)" */}
+        {gameState === 'GAME_OVER' && (
+          <TongNewspaperCard
+            stats={{
+              playerName,
+              totalTaka,
+              respectPoints,
+              rankTitle: currentRank.titleBn,
+              bestCombo,
+              servedCount: servedTotal,
+              encountersFaced: encounterIdx + 1,
+              slappedChadabaz: runHighlights.slappedChadabaz,
+              paidChadabaz: runHighlights.paidChadabaz,
+              caughtDisguisedKid: runHighlights.caughtDisguisedKid,
+              reviewedByGoodBlogger: runHighlights.reviewedByGoodBlogger,
+              lessons: runLessons.length > 0 ? runLessons : DAILY_LESSONS.slice(0, 3),
+            }}
+            onRestart={startEndlessGame}
+            onSaveAndViewScores={() => {
+              persistCurrentRun();
+              setShowHighScores(true);
+            }}
+          />
+        )}
 
-      {/* PAUSED OVERLAY */}
-      {gameState === 'PAUSED' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_8px_0_#1A0F0A] p-6 text-center space-y-3">
-            <h2 className="font-display text-2xl font-bold">বিরতি · Paused</h2>
-            <p className="text-xs text-amber-900/75 font-semibold">
-              {currentRank.titleBn} · মোট আয় ৳ {totalTaka} · ⭐ {respectPoints}
-            </p>
-
-            <button
-              type="button"
-              onClick={resumeGame}
-              className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_4px_0_#1A0F0A] font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Play className="w-5 h-5 fill-current" />
-              <span>আবার শুরু করো · Resume</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAudioModal(true)}
-              className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Music className="w-4 h-4" />
-              <span>ভয়েস স্টুডিও (Record/Upload MP3)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={startEndlessGame}
-              className="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>নতুন কইরা শুরু · Restart</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={returnToMenu}
-              className="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm cursor-pointer"
-            >
-              মূল মেনু · Main Menu
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* GAME OVER VIRAL NEWSPAPER SHARE CARD: "দৈনিক টং সংবাদ (Daily Tong News)" */}
-      {gameState === 'GAME_OVER' && (
-        <TongNewspaperCard
-          stats={{
-            playerName,
-            totalTaka,
-            respectPoints,
-            rankTitle: currentRank.titleBn,
-            bestCombo,
-            servedCount: servedTotal,
-            encountersFaced: encounterIdx + 1,
-            slappedChadabaz: runHighlights.slappedChadabaz,
-            paidChadabaz: runHighlights.paidChadabaz,
-            caughtDisguisedKid: runHighlights.caughtDisguisedKid,
-            reviewedByGoodBlogger: runHighlights.reviewedByGoodBlogger,
-            lessons: runLessons.length > 0 ? runLessons : DAILY_LESSONS.slice(0, 3),
-          }}
-          onRestart={startEndlessGame}
-          onSaveAndViewScores={() => {
-            persistCurrentRun();
-            setShowHighScores(true);
+        {/* MODALS */}
+        <HighScoresModal
+          open={showHighScores}
+          onClose={() => setShowHighScores(false)}
+          scores={highScores}
+          onClear={() => {
+            clearHighScores();
+            setHighScores([]);
+            setCareerTotalCash(0);
           }}
         />
-      )}
 
-      {/* MODALS */}
-      <HighScoresModal
-        open={showHighScores}
-        onClose={() => setShowHighScores(false)}
-        scores={highScores}
-        onClear={() => {
-          clearHighScores();
-          setHighScores([]);
-          setCareerTotalCash(0);
-        }}
-      />
+        <RulesModal open={showRules} onClose={() => setShowRules(false)} />
 
-      <RulesModal open={showRules} onClose={() => setShowRules(false)} />
+        <AudioSettingsModal
+          open={showAudioModal}
+          onClose={() => setShowAudioModal(false)}
+        />
 
-      <AudioSettingsModal
-        open={showAudioModal}
-        onClose={() => setShowAudioModal(false)}
-      />
-
-      <LegalInfoModal mode={legalModal} onClose={() => setLegalModal(null)} />
-      <OfflineIndicator />
+        <LegalInfoModal mode={legalModal} onClose={() => setLegalModal(null)} />
+        <OfflineIndicator />
+      </div>
     </div>
   );
 }
