@@ -911,10 +911,7 @@ function drawBigExpressiveCharacter(
 
   let shirtColor = '#E2E8F0';
   let skinColor = '#D99364';
-  if (persona === 'rickshaw_puller') {
-    shirtColor = '#FDE68A';
-    skinColor = '#C67D4B';
-  } else if (persona === 'office_worker') {
+  if (persona === 'office_worker') {
     shirtColor = '#BAE6FD';
     skinColor = '#CE8755';
   } else if (persona === 'para_uncle') {
@@ -981,13 +978,6 @@ function drawBigExpressiveCharacter(
     ctx.fillRect(-18, -54, 10, 26);
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(-15, -54, 3, 26);
-  } else if (persona === 'rickshaw_puller') {
-    ctx.fillStyle = '#DC2626';
-    ctx.fillRect(7, -62, 15, 42);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(10, -62, 3.5, 42);
-    ctx.fillRect(7, -48, 15, 3.5);
-    ctx.fillRect(7, -36, 15, 3.5);
   } else if (persona === 'office_worker') {
     ctx.fillStyle = '#1D4ED8';
     ctx.beginPath();
@@ -1201,16 +1191,35 @@ function drawBigExpressiveCharacter(
   }
   ctx.restore();
 
-  // Big Expressive Head!
+  // Big Expressive Head! (Turns red/flushed when furious/angry!)
+  const isFurious = char.expression === 'angry';
   const headR = isBulky ? 23 : 21.5;
   const headY = -84;
-  ctx.fillStyle = skinColor;
-  ctx.strokeStyle = '#1A0F0A';
+  ctx.fillStyle = isFurious ? '#F87171' : skinColor;
+  ctx.strokeStyle = isFurious ? '#991B1B' : '#1A0F0A';
   ctx.lineWidth = 2.8;
   ctx.beginPath();
   ctx.arc(0, headY, headR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  if (isFurious) {
+    // Glowing angry red cheeks & comic anger vein mark
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-12, headY + 6, 5.5, 3.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(12, headY + 6, 5.5, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#991B1B';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.moveTo(10, headY - 14);
+    ctx.lineTo(14, headY - 10);
+    ctx.moveTo(15, headY - 15);
+    ctx.lineTo(13, headY - 9);
+    ctx.stroke();
+  }
 
   // Hair / Cap / Bandana / Gamcha
   if (persona === 'school_kid') {
@@ -1233,14 +1242,6 @@ function drawBigExpressiveCharacter(
     drawRoundedRect(ctx, -28, headY - 14, 14, 5, 2.5);
     ctx.fill();
     ctx.stroke();
-  } else if (persona === 'rickshaw_puller') {
-    ctx.fillStyle = '#DC2626';
-    drawRoundedRect(ctx, -21, headY - 21, 42, 12, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FEF2F2';
-    ctx.fillRect(-10, headY - 21, 4, 12);
-    ctx.fillRect(5, headY - 21, 4, 12);
   } else if (persona === 'chadabaz') {
     ctx.fillStyle = '#991B1B';
     drawRoundedRect(ctx, -22, headY - 23, 44, 13, 4);
@@ -1411,7 +1412,7 @@ function drawBigExpressiveCharacter(
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  if (persona === 'chadabaz' && !isDizzy && !isCrying) {
+  if ((persona === 'chadabaz' && !isDizzy && !isCrying) || char.expression === 'angry') {
     ctx.moveTo(-14, headY - 13);
     ctx.lineTo(-3, headY - 9);
     ctx.moveTo(14, headY - 14);
@@ -1644,20 +1645,30 @@ function drawBigPoliceOfficer(
   ctx.fillRect(-7, -74, 14, 3);
 
   if (officer.shoutVisible && officer.shoutTimer > 0) {
+    const policeLine = 'অ্যাই চান্দাবাজ! হাত উপরে তোল—চল থানায় চল হিরো!';
+    ctx.font = '700 10.5px "Hind Siliguri", sans-serif';
+    const pLines = wrapTextLines(ctx, policeLine, 176);
+    const pLineH = 14;
+    const pbW = 192;
+    const pbH = Math.max(30, pLines.length * pLineH + 12);
+    const pbY = -114 - pbH;
+
     ctx.fillStyle = '#1A0F0A';
-    drawRoundedRect(ctx, -74 + 2, -142 + 2, 148, 28, 9);
+    drawRoundedRect(ctx, -pbW / 2 + 2, pbY + 2, pbW, pbH, 9);
     ctx.fill();
     ctx.fillStyle = '#EFF6FF';
     ctx.strokeStyle = '#1D4ED8';
     ctx.lineWidth = 2.4;
-    drawRoundedRect(ctx, -74, -142, 148, 28, 9);
+    drawRoundedRect(ctx, -pbW / 2, pbY, pbW, pbH, 9);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#1E3A8A';
-    ctx.font = '700 11.5px "Hind Siliguri", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('চল থানায় চল হিরো!', 0, -128);
+    const pStartY = pbY + pbH / 2 - ((pLines.length - 1) * pLineH) / 2;
+    pLines.forEach((l, i) => {
+      ctx.fillText(l, 0, pStartY + i * pLineH);
+    });
   }
   ctx.restore();
 }
@@ -1675,7 +1686,8 @@ function drawTopComicBubble(
     char.expression === 'crying' ||
     char.expression === 'sweating' ||
     char.expression === 'nervous' ||
-    char.expression === 'puppy_eyes';
+    char.expression === 'puppy_eyes' ||
+    char.expression === 'angry';
   const isChadabazThreat = char.encounter.category === 'chadabaz' && char.expression !== 'dizzy';
   const isDanger = char.encounter.category === 'chadabaz' || isNervousOrSweating;
 
@@ -1782,7 +1794,7 @@ function drawMamaShoutBanner(
   const bw = Math.min(width - 24, 620);
   const fullText = `মামা: "${text}"`;
   ctx.font = `700 ${isCompact ? 12.5 : 14.5}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, fullText, bw - 60).slice(0, 3);
+  const lines = wrapTextLines(ctx, fullText, bw - 68);
   const lineH = isCompact ? 16.5 : 19.5;
   const bh = Math.max(52, lines.length * lineH + 20);
   const bx = (width - bw) / 2;

@@ -7,7 +7,6 @@ export type GameState =
 export type CustomerPersonaType =
   | 'school_kid'
   | 'disguised_kid'
-  | 'rickshaw_puller'
   | 'office_worker'
   | 'para_uncle'
   | 'rain_customer'
@@ -35,7 +34,7 @@ export type DecisionOutcome =
   | 'scold_underage_good'
   | 'sell_adult_unverified'
   | 'serve_adult_verified'
-  | 'tea_only_adult'
+  | 'refuse_adult_verified'
   | 'reject_baki_good'
   | 'give_baki_bad'
   | 'slap_and_call_999'
@@ -44,6 +43,9 @@ export type DecisionOutcome =
 export interface VoiceProsody {
   rate?: string;
   pitch?: string;
+  rateNum?: number;
+  pitchNum?: number;
+  volume?: number;
 }
 
 export interface DecisionButtonDef {

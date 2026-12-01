@@ -419,27 +419,35 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
         soundEngine.playPoliceSirenAndWhistle();
         break;
       case 'mama_scold':
-        soundEngine.speakBengali(
-          'মুখ দিয়া এখনো ফিডারের গন্ধ যায় নাই... আর তুই আইছস সিগারেট খাইতে?!',
-          'mama'
+        soundEngine.speakDialogue(
+          'অ্যাই পিচ্চি! মুখ দিয়া ফিডারের গন্ধ যায় নাই, ভাগ এখান থেইকা!',
+          undefined,
+          undefined,
+          { role: 'mama_angry', voiceBaseName: 'mama_scold_kid', voiceVolume: 0.85, pauseMs: 300 }
         );
         break;
       case 'chadabaz_threat':
-        soundEngine.speakBengali(
-          'অ্যাই মিয়া!... এই গলিতে দোকান চালাইলে... প্রতি সপ্তাহে পাঁচশ টেকা চান্দা দিতে হইবো!',
-          'chadabaz'
+        soundEngine.speakDialogue(
+          'অ্যাই দোকানদার! এই গলিতে ব্যবসা করলে পাঁচশ টেকা চান্দা বাইর কর, নইলে দোকান উল্টায়া দিমু!',
+          undefined,
+          undefined,
+          { role: 'chadabaz', voiceBaseName: 'chadabaz_threat', voiceVolume: 0.85, pauseMs: 300 }
         );
         break;
       case 'kid_voice':
-        soundEngine.speakBengali(
-          'মামা... ডানে-বামে কেউ নাই তো?... চুপিচুপি একটা সিগারেট দাও, কেউ দেখবো না... প্রমিস!',
-          'kid'
+        soundEngine.speakDialogue(
+          'মামা... ডানে-বামে কেউ নাই তো? চুপিচুপি একটা সিগারেট দাও না!',
+          undefined,
+          undefined,
+          { role: 'kid', voiceBaseName: 'kid_ask', voiceVolume: 0.85, pauseMs: 300 }
         );
         break;
       case 'customer_voice':
-        soundEngine.speakBengali(
-          'উফফ মামা... হারা দিন কাম কইরা শরীরটা এক্কেরে ভাইঙ্গা আইছে... কড়া কইরা এক কাপ দুধ চা দাও তো, জানটা জুড়াক!',
-          'adult'
+        soundEngine.speakDialogue(
+          'ও দোকানদার, কম চিনির মালাই চা আর গরম পুরি দে তো!',
+          undefined,
+          undefined,
+          { role: 'elderly', voiceBaseName: 'habib_chacha', voiceVolume: 0.85, pauseMs: 300 }
         );
         break;
       case 'tea_pour':

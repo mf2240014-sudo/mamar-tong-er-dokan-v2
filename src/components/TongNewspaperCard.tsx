@@ -177,6 +177,11 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
             </p>
           </div>
 
+          {/* Mama's Game Over Voice Line (Matches game_over_mama MP3 word-for-word) */}
+          <div className="bg-[#EFE4C6] border-2 border-[#1A1715] rounded-lg px-3 py-2 text-xs font-bold text-[#7F1D1D] leading-snug">
+            মামা: &ldquo;উফফ! আজকা অনেকগুলা ভুল সিদ্ধান্ত নিয়া ফালাইছি—দোকানটা আইজের মতো বন্ধ করন লাগবো!&rdquo;
+          </div>
+
           {/* News Photo/Caricature Box + Dispatch */}
           <div className="grid grid-cols-1 sm:grid-cols-[130px_1fr] gap-3 items-stretch border-y border-[#1A1715]/25 py-3">
             <div className="bg-[#EFE4C6] border-2 border-[#1A1715] p-2.5 flex flex-col items-center justify-center text-center gap-1">

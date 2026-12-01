@@ -3,7 +3,16 @@ import { VoiceProsody } from '../types/game';
 const MUTE_STORAGE_KEY = 'mamar_stall_muted_v2';
 const CUSTOM_MP3_STORAGE_KEY = 'mamar_stall_custom_mp3_v1';
 
-export type VoiceRole = 'mama' | 'adult' | 'kid' | 'chadabaz' | 'police';
+export type VoiceRole =
+  | 'mama'
+  | 'mama_cheerful'
+  | 'mama_angry'
+  | 'elderly'
+  | 'adult'
+  | 'kid'
+  | 'youth_swagger'
+  | 'chadabaz'
+  | 'police';
 
 export type CustomAudioSlotId =
   | 'slap'
@@ -43,20 +52,50 @@ export const CUSTOM_AUDIO_SLOT_DEFS: Array<{
 export interface SpeakDialogueOptions {
   role?: VoiceRole;
   slot?: CustomAudioSlotId;
+  voiceFile?: string;
+  voiceBaseName?: string;
+  voiceVolume?: number;
   prosody?: VoiceProsody;
   pauseMs?: number;
   onAudioEnd?: () => void;
 }
 
+export interface PlayVoiceFileOptions {
+  volume?: number;
+  pauseMs?: number;
+  fallbackText?: string;
+  role?: VoiceRole;
+  slot?: CustomAudioSlotId;
+  prosody?: VoiceProsody;
+  onStart?: () => void;
+  onAudioEnd?: () => void;
+  onFinish?: () => void;
+}
+
 const DIALOGUE_VOLUME = 0.65;
+const STUDIO_VOICE_VOLUME = 0.85;
+const STUDIO_POST_PAUSE_MS = 300;
+const RAIN_LOOP_VOLUME = 0.25;
 const FADE_DURATION_MS = 50;
 
-const DEFAULT_ROLE_PROSODY: Record<VoiceRole, { rate: string; pitch: string }> = {
-  mama: { rate: '-10%', pitch: '-2Hz' },
-  adult: { rate: '-10%', pitch: '-4Hz' },
-  kid: { rate: '-10%', pitch: '+14Hz' },
-  chadabaz: { rate: '-10%', pitch: '-14Hz' },
-  police: { rate: '-10%', pitch: '-5Hz' },
+interface ResolvedProsody {
+  rate: string;
+  pitch: string;
+  rateNum: number;
+  pitchNum: number;
+  volume: number;
+}
+
+const DEFAULT_ROLE_PROSODY: Record<VoiceRole, ResolvedProsody> = {
+  mama: { rate: '-8%', pitch: '-5%', rateNum: 0.92, pitchNum: 0.95, volume: 0.6 },
+  mama_cheerful: { rate: '-8%', pitch: '-5%', rateNum: 0.92, pitchNum: 0.95, volume: 0.6 },
+  mama_angry: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
+  elderly: { rate: '-15%', pitch: '-25%', rateNum: 0.85, pitchNum: 0.75, volume: 0.65 },
+  adult: { rate: '-8%', pitch: '-6%', rateNum: 0.92, pitchNum: 0.94, volume: 0.65 },
+  kid: { rate: '+2%', pitch: '+38%', rateNum: 1.02, pitchNum: 1.38, volume: 0.65 },
+  youth_swagger: { rate: '+2%', pitch: '+15%', rateNum: 1.02, pitchNum: 1.15, volume: 0.65 },
+  chadabaz: { rate: '-12%', pitch: '-26%', rateNum: 0.88, pitchNum: 0.74, volume: 0.75 },
+  police: { rate: '-5%', pitch: '-12%', rateNum: 0.95, pitchNum: 0.88, volume: 0.75 },
 };
 
 class ArcadeSoundEngine {
@@ -76,6 +115,7 @@ class ArcadeSoundEngine {
   private speakingListeners: Set<(speaking: boolean) => void> = new Set();
 
   private mp3BlobCache: Map<string, string> = new Map();
+  private resolvedVoiceUrlCache: Map<string, string | null> = new Map();
   private inFlightTts: Map<string, Promise<string | null>> = new Map();
   private proxyUnavailable: boolean = false;
   private unlocked: boolean = false;
@@ -83,6 +123,7 @@ class ArcadeSoundEngine {
   // Ambient Soundscapes (Soft Dhaka Street + Soothing Monsoon Rain)
   private rainSource: AudioBufferSourceNode | null = null;
   private rainGain: GainNode | null = null;
+  private rainAudio: HTMLAudioElement | null = null;
   private rainActive: boolean = false;
   private streetActive: boolean = false;
   private streetBellTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -298,7 +339,10 @@ class ArcadeSoundEngine {
     myEpoch: number,
     onPlaying: () => void,
     onEnded: () => void,
-    onError: () => void
+    onError: () => void,
+    targetVolume: number = DIALOGUE_VOLUME,
+    preservePitch: boolean = true,
+    immediateVolume: boolean = false
   ) {
     if (myEpoch !== this.speechEpoch || typeof window === 'undefined') return;
 
@@ -326,10 +370,19 @@ class ArcadeSoundEngine {
     }
 
     try {
+      const clampedVol = Math.max(0.05, Math.min(1.0, targetVolume));
       const audio = new Audio(url);
       audio.preload = 'auto';
-      audio.volume = DIALOGUE_VOLUME;
+      audio.volume = clampedVol;
       audio.playbackRate = playbackRate;
+      const pitchedAudio = audio as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      pitchedAudio.preservesPitch = preservePitch;
+      pitchedAudio.mozPreservesPitch = preservePitch;
+      pitchedAudio.webkitPreservesPitch = preservePitch;
       this.currentAudio = audio;
 
       let endedOrErrored = false;
@@ -458,20 +511,26 @@ class ArcadeSoundEngine {
           loadStallTimer = null;
         }
         audio.playbackRate = playbackRate;
-        const fadeSec = FADE_DURATION_MS / 1000;
-        if (voiceGainNode && this.ctx) {
-          const now = this.ctx.currentTime;
-          voiceGainNode.gain.cancelScheduledValues(now);
-          voiceGainNode.gain.setValueAtTime(0.001, now);
-          voiceGainNode.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+        if (immediateVolume) {
+          audio.volume = clampedVol;
         } else {
-          rampElementVolume(0, DIALOGUE_VOLUME, FADE_DURATION_MS);
+          const fadeSec = FADE_DURATION_MS / 1000;
+          if (voiceGainNode && this.ctx) {
+            const now = this.ctx.currentTime;
+            voiceGainNode.gain.cancelScheduledValues(now);
+            voiceGainNode.gain.setValueAtTime(0.001, now);
+            voiceGainNode.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+          } else {
+            rampElementVolume(0, clampedVol, FADE_DURATION_MS);
+          }
         }
         onPlaying();
       };
 
       audio.ontimeupdate = () => {
-        if (fadeOutStarted || endedOrErrored || myEpoch !== this.speechEpoch) return;
+        if (immediateVolume || fadeOutStarted || endedOrErrored || myEpoch !== this.speechEpoch) {
+          return;
+        }
         if (!Number.isFinite(audio.duration) || audio.duration <= 0.16) return;
         const remaining = (audio.duration - audio.currentTime) / Math.max(0.5, playbackRate);
         if (remaining <= 0.065) {
@@ -539,11 +598,14 @@ class ArcadeSoundEngine {
     }
   }
 
-  private resolveProsody(role: VoiceRole, prosody?: VoiceProsody) {
+  private resolveProsody(role: VoiceRole, prosody?: VoiceProsody): ResolvedProsody {
     const def = DEFAULT_ROLE_PROSODY[role] || DEFAULT_ROLE_PROSODY.adult;
     return {
       rate: prosody?.rate || def.rate,
       pitch: prosody?.pitch || def.pitch,
+      rateNum: prosody?.rateNum ?? def.rateNum,
+      pitchNum: prosody?.pitchNum ?? def.pitchNum,
+      volume: prosody?.volume ?? def.volume,
     };
   }
 
@@ -688,10 +750,26 @@ class ArcadeSoundEngine {
   }
 
   /**
+   * Resolves & plays a studio voice file by baseName (trying `/voices/${baseName}.mp3.mp3` then `.mp3` at volume 0.85).
+   * Waits for `onended` + 300ms pause before calling `onFinish`. Falls back cleanly if missing.
+   */
+  public playVoiceFile(baseName: string, options?: PlayVoiceFileOptions) {
+    this.speakDialogue(options?.fallbackText || '', options?.onStart, options?.onFinish, {
+      voiceBaseName: baseName,
+      voiceVolume: options?.volume ?? STUDIO_VOICE_VOLUME,
+      pauseMs: options?.pauseMs ?? STUDIO_POST_PAUSE_MS,
+      role: options?.role,
+      slot: options?.slot,
+      prosody: options?.prosody,
+      onAudioEnd: options?.onAudioEnd,
+    });
+  }
+
+  /**
    * Strict Sequential Audio Lock + Sentence Chunking:
-   * - Splits Bengali dialogue > 74 chars at natural punctuation marks (`।`, `!`, `?`, `,`, `...`).
-   * - Plays each chunk sequentially (`onended` triggers the next chunk) so NO word is ever cut off.
-   * - Fires `onFinish()` ONLY after the FINAL chunk completes speaking.
+   * - Plays studio MP3 files (`/voices/*.mp3.mp3` or `/voices/*.mp3`) first at volume 0.85.
+   * - Falls back to Bengali TTS (splitting > 74 chars at punctuation marks) if unmapped or missing.
+   * - Fires `onFinish()` ONLY after `onended` + 300ms pause so voice acting is never cut off.
    */
   public speakDialogue(
     text: string,
@@ -704,8 +782,11 @@ class ArcadeSoundEngine {
 
     const role = options?.role || 'adult';
     const slot = options?.slot;
+    const voiceBaseName = options?.voiceBaseName;
+    const voiceFile = options?.voiceFile;
+    const voiceVolume = options?.voiceVolume ?? STUDIO_VOICE_VOLUME;
     const prosody = options?.prosody;
-    const pauseMs = options?.pauseMs ?? 120;
+    const pauseMs = options?.pauseMs ?? (voiceBaseName || voiceFile ? STUDIO_POST_PAUSE_MS : 120);
     const myEpoch = this.speechEpoch;
 
     let started = false;
@@ -744,7 +825,8 @@ class ArcadeSoundEngine {
     };
 
     const chunks = this.splitBengaliChunks(text, 74);
-    if (chunks.length === 0) {
+    const hasStudioVoice = Boolean(voiceBaseName || voiceFile);
+    if (chunks.length === 0 && !hasStudioVoice) {
       fireStart();
       fireFinish(0);
       return;
@@ -752,10 +834,10 @@ class ArcadeSoundEngine {
 
     this.setSpeaking(true);
 
-    // Muted mode: show bubble immediately and complete cleanly after comfortable reading delay
+    // Muted mode: show bubble immediately and complete cleanly after reading/event delay
     if (this.muted || typeof window === 'undefined') {
       fireStart();
-      this.scheduleTimer(() => fireFinish(0), 1200);
+      this.scheduleTimer(() => fireFinish(0), chunks.length > 0 ? 1200 : 80);
       return;
     }
 
@@ -764,23 +846,34 @@ class ArcadeSoundEngine {
       fireStart();
     }, 850);
 
-    // 1. Custom Voice Studio recording / MP3 override
-    const customEntry = slot ? this.customSlots[slot] : undefined;
-    if (customEntry?.dataUrl) {
-      this.playManagedAudio(
-        customEntry.dataUrl,
-        1.0,
-        myEpoch,
-        fireStart,
-        () => fireFinish(pauseMs),
-        () => {
-          this.playBubblePop();
-          fireStart();
-          this.scheduleTimer(() => fireFinish(pauseMs), 1100);
-        }
-      );
-      return;
-    }
+    const startTtsPipeline = () => {
+      if (myEpoch !== this.speechEpoch) return;
+      // Custom Voice Studio recording / MP3 override (if user uploaded one)
+      const customEntry = slot ? this.customSlots[slot] : undefined;
+      if (customEntry?.dataUrl) {
+        this.playManagedAudio(
+          customEntry.dataUrl,
+          1.0,
+          myEpoch,
+          fireStart,
+          () => fireFinish(pauseMs),
+          () => {
+            this.playBubblePop();
+            fireStart();
+            this.scheduleTimer(() => fireFinish(pauseMs), 1100);
+          }
+        );
+        return;
+      }
+
+      if (chunks.length === 0) {
+        fireStart();
+        fireFinish(0);
+        return;
+      }
+
+      playChunkAt(0);
+    };
 
     const playChunkOfflineFallback = (isFirstChunk: boolean, onChunkDone: () => void) => {
       if (myEpoch !== this.speechEpoch) return;
@@ -788,6 +881,8 @@ class ArcadeSoundEngine {
       fireStart();
       this.scheduleTimer(onChunkDone, 850);
     };
+
+    const resolvedVoice = this.resolveProsody(role, prosody);
 
     const playChunkBrowserSynth = (
       chunkText: string,
@@ -821,10 +916,9 @@ class ArcadeSoundEngine {
         const utterance = new SpeechSynthesisUtterance(chunkText);
         utterance.lang = bnVoice?.lang || 'bn-BD';
         if (bnVoice) utterance.voice = bnVoice;
-        utterance.rate = 0.9;
-        utterance.volume = DIALOGUE_VOLUME;
-        utterance.pitch =
-          role === 'kid' ? 1.2 : role === 'chadabaz' ? 0.78 : role === 'mama' ? 0.95 : 1.0;
+        utterance.rate = resolvedVoice.rateNum;
+        utterance.pitch = resolvedVoice.pitchNum;
+        utterance.volume = resolvedVoice.volume;
 
         let settled = false;
         const maxWaitMs = Math.max(2800, Math.min(5500, chunkText.length * 115));
@@ -873,13 +967,19 @@ class ArcadeSoundEngine {
       onChunkDone: () => void
     ) => {
       if (myEpoch !== this.speechEpoch) return;
+      // Blend requested pitch/rate lightly so fallback Google Translate TTS preserves character mood
+      const pitchTilt = 1 + (resolvedVoice.pitchNum - 1) * 0.38;
+      const fallbackRate = Math.max(0.76, Math.min(1.18, resolvedVoice.rateNum * pitchTilt));
+      const needsPitchShift = Math.abs(resolvedVoice.pitchNum - 1) > 0.04;
       this.playManagedAudio(
         this.getDirectTranslateTtsUrl(chunkText),
-        0.9,
+        fallbackRate,
         myEpoch,
         fireStart,
         onChunkDone,
-        () => playChunkBrowserSynth(chunkText, isFirstChunk, onChunkDone)
+        () => playChunkBrowserSynth(chunkText, isFirstChunk, onChunkDone),
+        resolvedVoice.volume,
+        !needsPitchShift
       );
     };
 
@@ -910,7 +1010,9 @@ class ArcadeSoundEngine {
           myEpoch,
           fireStart,
           advance,
-          () => playChunkDirectTranslate(chunkText, isFirstChunk, advance)
+          () => playChunkDirectTranslate(chunkText, isFirstChunk, advance),
+          resolvedVoice.volume,
+          true
         );
         return;
       }
@@ -929,7 +1031,9 @@ class ArcadeSoundEngine {
             myEpoch,
             fireStart,
             advance,
-            () => playChunkDirectTranslate(chunkText, isFirstChunk, advance)
+            () => playChunkDirectTranslate(chunkText, isFirstChunk, advance),
+            resolvedVoice.volume,
+            true
           );
         } else {
           playChunkDirectTranslate(chunkText, isFirstChunk, advance);
@@ -937,7 +1041,62 @@ class ArcadeSoundEngine {
       });
     };
 
-    playChunkAt(0);
+    // 1. Studio-recorded ElevenLabs human MP3 from /voices/ FIRST (.mp3.mp3 then .mp3, volume: 0.85, onended + 300ms)
+    if (voiceBaseName) {
+      const cachedUrl = this.resolvedVoiceUrlCache.get(voiceBaseName);
+      if (cachedUrl === null) {
+        startTtsPipeline();
+        return;
+      }
+
+      const tryUrls = cachedUrl
+        ? [cachedUrl]
+        : [`/voices/${voiceBaseName}.mp3.mp3`, `/voices/${voiceBaseName}.mp3`];
+
+      const tryUrlAt = (urlIdx: number) => {
+        if (myEpoch !== this.speechEpoch) return;
+        if (urlIdx >= tryUrls.length) {
+          this.resolvedVoiceUrlCache.set(voiceBaseName, null);
+          startTtsPipeline();
+          return;
+        }
+        const candidateUrl = tryUrls[urlIdx];
+        this.playManagedAudio(
+          candidateUrl,
+          1.0,
+          myEpoch,
+          () => {
+            this.resolvedVoiceUrlCache.set(voiceBaseName, candidateUrl);
+            fireStart();
+          },
+          () => fireFinish(pauseMs),
+          () => tryUrlAt(urlIdx + 1),
+          voiceVolume,
+          true,
+          true
+        );
+      };
+
+      tryUrlAt(0);
+      return;
+    }
+
+    if (voiceFile) {
+      this.playManagedAudio(
+        voiceFile,
+        1.0,
+        myEpoch,
+        fireStart,
+        () => fireFinish(pauseMs),
+        () => startTtsPipeline(),
+        voiceVolume,
+        true,
+        true
+      );
+      return;
+    }
+
+    startTtsPipeline();
   }
 
   public speakBengali(
@@ -1226,14 +1385,203 @@ class ArcadeSoundEngine {
     peaLfo.stop(whistleStart + whistleDur + 0.02);
   }
 
+  /**
+   * Tired Chacha Arrival: Deep tired sigh ("উফফ...") via warm breath exhale + weary groan.
+   */
+  public playTiredSigh() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(680, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.56);
+    filter.Q.value = 1.6;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.24, now + 0.08);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.6);
+
+    this.playTone(200, 0.46, 'sine', 0.14, 0.04, 125);
+  }
+
+  /**
+   * Tired Chacha Served: Warm comical tea slurp + satisfied "আহ!" glow.
+   */
+  public playTeaSlurp(startDelaySec: number = 0.42) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + startDelaySec;
+    const out = this.getOutputNode(ctx);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(980, now);
+    filter.frequency.exponentialRampToValueAtTime(2450, now + 0.38);
+    filter.Q.value = 3.6;
+
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(28, now);
+    lfoGain.gain.setValueAtTime(420, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+    lfo.start(now);
+    noise.stop(now + 0.44);
+    lfo.stop(now + 0.44);
+
+    // Satisfied warm sigh chime right after the slurp
+    this.playTone(440, 0.14, 'sine', 0.18, startDelaySec + 0.36, 587);
+  }
+
+  /**
+   * School Kid / Disguised Teen Arrival: Sneaky pizzicato tiptoe + playful cartoon boing!
+   */
+  public playSneakyTiptoeBoing() {
+    const notes = [330, 349, 392, 440];
+    notes.forEach((f, idx) => {
+      this.playTone(f, 0.075, 'triangle', 0.22, idx * 0.095, f * 0.94);
+    });
+    this.playTone(250, 0.24, 'sine', 0.28, 0.38, 620);
+  }
+
+  /**
+   * School Kid / Disguised Teen Scolded: Fast comical running-away slide whistle + pitter-patter!
+   */
+  public playComicalRunAwayWhistle() {
+    this.playTone(900, 0.16, 'sine', 0.28, 0.02, 2350);
+    this.playTone(2350, 0.38, 'sine', 0.28, 0.17, 340);
+    // Rapid cartoon running footsteps
+    for (let i = 0; i < 6; i++) {
+      this.playTone(190 + (i % 2) * 55, 0.045, 'triangle', 0.2, 0.06 + i * 0.065, 115);
+    }
+  }
+
+  /**
+   * Fatra Gang / Arrogant YouTuber Arrival: Playful vinyl record-scratch + swagger bass!
+   */
+  public playRecordScratchSwagger() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 4.2;
+    filter.frequency.setValueAtTime(2600, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.08);
+    filter.frequency.exponentialRampToValueAtTime(2150, now + 0.16);
+    filter.frequency.exponentialRampToValueAtTime(420, now + 0.25);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.36, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.28);
+
+    // Swagger bass pluck
+    this.playTone(130, 0.1, 'sawtooth', 0.16, 0.24, 155);
+    this.playTone(196, 0.14, 'sawtooth', 0.18, 0.35, 175);
+  }
+
+  /**
+   * Fatra Gang / Arrogant YouTuber Rejected: Comical buzzer + wah-wah-waaaah fail horn!
+   */
+  public playBuzzerHornFail() {
+    const notes = [
+      { t: 0, dur: 0.14, f1: 311, f2: 295 },
+      { t: 0.15, dur: 0.14, f1: 293, f2: 277 },
+      { t: 0.3, dur: 0.36, f1: 261, f2: 196 },
+    ];
+    notes.forEach((n) => {
+      this.playTone(n.f1, n.dur, 'sawtooth', 0.2, n.t, n.f2);
+      this.playTone(n.f1 * 0.5, n.dur, 'triangle', 0.18, n.t, n.f2 * 0.5);
+    });
+  }
+
+  /**
+   * Good Food Blogger: Crisp double camera shutter click ("চিক-চিক!") + happy chime!
+   */
+  public playCameraShutterChime() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+
+    const triggerClick = (offset: number) => {
+      const t = now + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2800, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.42, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+
+      noise.connect(hp);
+      hp.connect(gain);
+      gain.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.05);
+
+      this.playTone(2200, 0.035, 'triangle', 0.22, offset, 1450);
+    };
+
+    triggerClick(0);
+    triggerClick(0.14);
+
+    // Sparkling happy chime
+    this.playTone(880, 0.14, 'sine', 0.2, 0.24);
+    this.playTone(1174.66, 0.18, 'sine', 0.22, 0.32);
+    this.playTone(1567.98, 0.26, 'triangle', 0.22, 0.4);
+  }
+
+  /**
+   * Chadabaz Arrival: Dramatic villain bass sting!
+   */
   public playChadabazAlert() {
-    this.playTone(175, 0.2, 'sawtooth', 0.24, 0, 130);
-    this.playTone(145, 0.26, 'sawtooth', 0.24, 0.2, 100);
+    this.playTone(110, 0.38, 'sawtooth', 0.28, 0, 82);
+    this.playTone(164.8, 0.34, 'sawtooth', 0.22, 0, 123);
+    this.playTone(65, 0.48, 'sine', 0.42, 0.02, 44);
+    this.playTone(146.8, 0.32, 'sawtooth', 0.24, 0.22, 92);
   }
 
   public playMischievousSneak() {
-    this.playTone(392, 0.09, 'triangle', 0.22, 0);
-    this.playTone(370, 0.12, 'triangle', 0.22, 0.1);
+    this.playSneakyTiptoeBoing();
   }
 
   public playGiantSlap() {
@@ -1270,12 +1618,14 @@ class ArcadeSoundEngine {
   public playDizzyBirds(startDelay: number = 0) {
     const chirps = [
       { t: 0, f1: 1650, f2: 2450 },
-      { t: 0.14, f1: 1850, f2: 2650 },
-      { t: 0.3, f1: 1550, f2: 2300 },
-      { t: 0.44, f1: 1950, f2: 2750 },
+      { t: 0.13, f1: 1950, f2: 2750 },
+      { t: 0.26, f1: 1550, f2: 2300 },
+      { t: 0.39, f1: 2050, f2: 2850 },
+      { t: 0.52, f1: 1750, f2: 2550 },
+      { t: 0.65, f1: 2100, f2: 2900 },
     ];
     chirps.forEach((c) => {
-      this.playTone(c.f1, 0.09, 'sine', 0.25, startDelay + c.t, c.f2);
+      this.playTone(c.f1, 0.085, 'sine', 0.25, startDelay + c.t, c.f2);
     });
   }
 
@@ -1450,9 +1800,9 @@ class ArcadeSoundEngine {
     }
   }
 
-  private startRainAmbienceNodes() {
+  private startSynthRainNodes() {
     const ctx = this.getContext();
-    if (!ctx || this.rainSource) return;
+    if (!ctx || this.rainSource || !this.rainActive || this.muted) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.createLoopingPinkNoise(ctx);
@@ -1476,7 +1826,80 @@ class ArcadeSoundEngine {
     this.rainGain = gain;
   }
 
+  private startRainAmbienceNodes() {
+    if (this.muted || !this.rainActive || typeof window === 'undefined') return;
+    if (this.rainAudio || this.rainSource) return;
+
+    const cachedRainUrl = this.resolvedVoiceUrlCache.get('rain_loop');
+    if (cachedRainUrl === null) {
+      this.startSynthRainNodes();
+      return;
+    }
+
+    const candidates = cachedRainUrl
+      ? [cachedRainUrl]
+      : [
+          '/voices/rain_loop.mp3.mp3',
+          '/voices/rain_loop.mp3',
+          '/voices/rain_loop.mp3.wav',
+          '/voices/rain_loop.wav',
+        ];
+
+    const tryRainAt = (idx: number) => {
+      if (!this.rainActive || this.muted) return;
+      if (idx >= candidates.length) {
+        this.resolvedVoiceUrlCache.set('rain_loop', null);
+        this.startSynthRainNodes();
+        return;
+      }
+      const url = candidates[idx];
+      try {
+        const audio = new Audio(url);
+        audio.loop = true;
+        audio.volume = RAIN_LOOP_VOLUME;
+        this.rainAudio = audio;
+
+        let settled = false;
+        audio.onplaying = () => {
+          settled = true;
+          this.resolvedVoiceUrlCache.set('rain_loop', url);
+        };
+        audio.onerror = () => {
+          if (settled) return;
+          settled = true;
+          if (this.rainAudio === audio) this.rainAudio = null;
+          tryRainAt(idx + 1);
+        };
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            if (settled) return;
+            settled = true;
+            if (this.rainAudio === audio) this.rainAudio = null;
+            tryRainAt(idx + 1);
+          });
+        }
+      } catch {
+        this.rainAudio = null;
+        tryRainAt(idx + 1);
+      }
+    };
+
+    tryRainAt(0);
+  }
+
   private stopRainAmbienceNodes() {
+    if (this.rainAudio) {
+      try {
+        this.rainAudio.onplaying = null;
+        this.rainAudio.onerror = null;
+        this.rainAudio.pause();
+        this.rainAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.rainAudio = null;
+    }
     if (this.rainSource) {
       try {
         this.rainSource.stop();

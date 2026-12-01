@@ -15,18 +15,31 @@ interface TtsResponse {
   end: (body?: string) => void;
 }
 
-type VoiceRole = 'mama' | 'adult' | 'kid' | 'chadabaz' | 'police';
+type VoiceRole =
+  | 'mama'
+  | 'mama_cheerful'
+  | 'mama_angry'
+  | 'elderly'
+  | 'adult'
+  | 'kid'
+  | 'youth_swagger'
+  | 'chadabaz'
+  | 'police';
 
 const MAX_CACHE_SIZE = 160;
 const MAX_CHUNK_LEN = 160;
 const mp3Cache = new Map<string, Buffer>();
 
 const DEFAULT_PROSODY: Record<VoiceRole, { voice: string; rate: string; pitch: string }> = {
-  mama: { voice: 'bn-BD-PradeepNeural', rate: '-10%', pitch: '-2Hz' },
-  adult: { voice: 'bn-BD-PradeepNeural', rate: '-10%', pitch: '-4Hz' },
-  kid: { voice: 'bn-BD-NabanitaNeural', rate: '-10%', pitch: '+14Hz' },
-  chadabaz: { voice: 'bn-BD-PradeepNeural', rate: '-12%', pitch: '-14Hz' },
-  police: { voice: 'bn-BD-PradeepNeural', rate: '-10%', pitch: '-5Hz' },
+  mama: { voice: 'bn-BD-PradeepNeural', rate: '-8%', pitch: '-5%' },
+  mama_cheerful: { voice: 'bn-BD-PradeepNeural', rate: '-8%', pitch: '-5%' },
+  mama_angry: { voice: 'bn-BD-PradeepNeural', rate: '-2%', pitch: '-22%' },
+  elderly: { voice: 'bn-BD-PradeepNeural', rate: '-15%', pitch: '-25%' },
+  adult: { voice: 'bn-BD-PradeepNeural', rate: '-8%', pitch: '-6%' },
+  kid: { voice: 'bn-BD-PradeepNeural', rate: '+2%', pitch: '+38%' },
+  youth_swagger: { voice: 'bn-BD-PradeepNeural', rate: '+2%', pitch: '+15%' },
+  chadabaz: { voice: 'bn-BD-PradeepNeural', rate: '-12%', pitch: '-26%' },
+  police: { voice: 'bn-BD-PradeepNeural', rate: '-5%', pitch: '-12%' },
 };
 
 function getQueryParam(
@@ -39,7 +52,16 @@ function getQueryParam(
 }
 
 function normalizeRole(raw: string): VoiceRole {
-  if (raw === 'mama' || raw === 'kid' || raw === 'chadabaz' || raw === 'police') {
+  if (
+    raw === 'mama' ||
+    raw === 'mama_cheerful' ||
+    raw === 'mama_angry' ||
+    raw === 'elderly' ||
+    raw === 'kid' ||
+    raw === 'youth_swagger' ||
+    raw === 'chadabaz' ||
+    raw === 'police'
+  ) {
     return raw;
   }
   return 'adult';
@@ -65,6 +87,14 @@ function sanitizePitch(raw: string, fallback: string): string {
     return normalized.startsWith('+') || normalized.startsWith('-')
       ? normalized
       : `+${normalized}`;
+  }
+  if (/^[+-]?\d{1,3}%$/.test(trimmed)) {
+    return trimmed.startsWith('+') || trimmed.startsWith('-') ? trimmed : `+${trimmed}`;
+  }
+  const num = Number.parseFloat(trimmed);
+  if (Number.isFinite(num) && num >= 0.5 && num <= 1.8) {
+    const pct = Math.round((num - 1) * 100);
+    return `${pct >= 0 ? '+' : ''}${pct}%`;
   }
   return fallback;
 }
