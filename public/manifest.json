@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "মামার টং দোকান",
+  "short_name": "মামার টং",
+  "description": "ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম — চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, আর চাঁদাবাজকে থাপ্পড় দাও!",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "theme_color": "#d97706",
+  "background_color": "#1c1917",
+  "icons": [
+    {
+      "src": "/download (1).jfif",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/download (1).jfif",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

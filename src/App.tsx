@@ -40,7 +40,9 @@ import {
 } from './data/menu';
 import { CustomAudioSlotId, VoiceRole, soundEngine } from './utils/sound';
 import {
+  addCareerCash,
   clearHighScores,
+  getCareerTotalCash,
   getSavedPlayerName,
   loadHighScores,
   saveHighScore,
@@ -54,6 +56,9 @@ import {
   RulesModal,
 } from './components/Modals';
 import { TongNewspaperCard } from './components/TongNewspaperCard';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { LaunchSplash } from './components/LaunchSplash';
+import { LobbyProfileBanner } from './components/LobbyProfileBanner';
 
 const MAX_LIVES = 3;
 const ENTER_DURATION_SEC = 0.25;
@@ -176,10 +181,12 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const timerBarRef = useRef<HTMLDivElement | null>(null);
 
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [isMuted, setIsMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
   const [highScores, setHighScores] = useState<HighScoreEntry[]>(() => loadHighScores());
+  const [careerTotalCash, setCareerTotalCash] = useState<number>(() => getCareerTotalCash());
 
   const [lives, setLives] = useState(MAX_LIVES);
   const [totalTaka, setTotalTaka] = useState(0);
@@ -326,7 +333,7 @@ export default function App() {
     scoreSavedRef.current = true;
     const rank = getRankForRespect(respectPointsRef.current);
     const updated = saveHighScore({
-      playerName: playerName.trim() || 'মামার স্পেশাল',
+      playerName: playerName.trim() || 'মামা',
       totalTaka: totalTakaRef.current,
       respectPoints: respectPointsRef.current,
       rankTitle: rank.titleBn,
@@ -335,6 +342,7 @@ export default function App() {
       servedCount: servedTotalRef.current,
     });
     setHighScores(updated);
+    setCareerTotalCash(addCareerCash(totalTakaRef.current));
   }, [playerName]);
 
   useEffect(() => {
@@ -2833,73 +2841,81 @@ export default function App() {
         </div>
       )}
 
-      {/* TITLE MENU OVERLAY */}
-      {gameState === 'TITLE_MENU' && (
-        <div className="fixed inset-0 z-30 flex flex-col items-center justify-between p-4 sm:p-6 bg-black/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={handleSirenTest}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/85 hover:bg-blue-500 border border-blue-300/60 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              <span>🚓 সাইরেন টেস্ট</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAudioModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Music className="w-4 h-4" />
-              <span>ভয়েস স্টুডিও</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleMute}
-              className="p-2 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 transition-colors cursor-pointer"
-              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+      {/* FREE FIRE-STYLE LAUNCH SPLASH & LOADING SCREEN */}
+      {showSplash && (
+        <LaunchSplash
+          onEnterLobby={() => {
+            soundEngine.unlockAudio();
+            soundEngine.playTap();
+            setShowSplash(false);
+          }}
+        />
+      )}
+
+      {/* TITLE / LOBBY SCREEN OVERLAY */}
+      {!showSplash && gameState === 'TITLE_MENU' && (
+        <div className="fixed inset-0 z-30 flex flex-col items-center justify-between p-3 sm:p-5 overflow-y-auto">
+          {/* GTA-style Start Screen Artwork Background + Sleek Dark Gradient Overlay */}
+          <img
+            src="/download (1).jfif"
+            alt="মামার টং দোকান আর্টওয়ার্ক"
+            referrerPolicy="no-referrer"
+            className="fixed inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+          <div className="fixed inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/85 pointer-events-none" />
+
+          {/* Top Lobby Row: Top-Left Free Fire Profile Banner + Top-Right Audio Controls */}
+          <div className="relative z-10 w-full max-w-6xl mx-auto flex flex-col sm:flex-row items-start justify-between gap-3">
+            <LobbyProfileBanner
+              playerName={playerName}
+              onChangeName={handleNameChange}
+              careerTotalCash={careerTotalCash}
+              bestScore={topSavedScore}
+            />
+
+            <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-start shrink-0">
+              <button
+                type="button"
+                onClick={handleSirenTest}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/85 hover:bg-blue-500 border border-blue-300/60 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <span>🚓 সাইরেন টেস্ট</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAudioModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Music className="w-4 h-4" />
+                <span>ভয়েস স্টুডিও</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="p-2 rounded-xl bg-[#171130]/80 hover:bg-[#171130] border border-amber-400/40 text-amber-200 transition-colors cursor-pointer"
+                aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+              >
+                {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
-          <div className="w-full max-w-md bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_10px_0_#1A0F0A] overflow-hidden">
+          <div className="relative z-10 w-full max-w-md bg-[#FFFDF7]/95 backdrop-blur-sm text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_12px_32px_rgba(0,0,0,0.65),0_10px_0_#1A0F0A] overflow-hidden my-3">
             <div className="rickshaw-awning h-3 w-full border-b-2 border-[#1A0F0A]" />
-            <div className="p-5 sm:p-7 text-center space-y-4">
+            <div className="p-5 sm:p-6 text-center space-y-3.5">
               <div>
                 <p className="text-xs font-bold text-red-700 mb-1">
                   ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ☕☕☕
                 </p>
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1915] leading-tight">
-                  মামার টং এর দোকান
+                  মামার টং দোকান
                 </h1>
                 <p className="text-sm text-amber-900/75 font-semibold mt-1">
                   চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, বৃষ্টিতে ২x কামাও আর চাঁদাবাজকে থাপ্পড় দাও!
                 </p>
-              </div>
-
-              {topSavedScore > 0 && (
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold">
-                  <Trophy className="w-4 h-4 text-amber-600" />
-                  <span>সেরা আয় (Best): ৳ {topSavedScore.toLocaleString()}</span>
-                </div>
-              )}
-
-              <div className="text-left">
-                <label
-                  htmlFor="stall-name-input"
-                  className="block text-xs font-bold text-amber-900/80 mb-1"
-                >
-                  তোমার নাম / দোকানের নাম (Stall Name)
-                </label>
-                <input
-                  id="stall-name-input"
-                  type="text"
-                  maxLength={24}
-                  value={playerName}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-300 bg-white text-sm font-semibold focus:outline-none focus:border-amber-600"
-                  placeholder="মামার স্পেশাল"
-                />
               </div>
 
               <button
@@ -2908,8 +2924,10 @@ export default function App() {
                 className="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_5px_0_#1A0F0A] active:translate-y-1 active:shadow-[0_1px_0_#1A0F0A] font-bold text-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <Play className="w-5 h-5 fill-current" />
-                <span>দোকান খোলো · Start Game</span>
+                <span>খেলা শুরু করুন</span>
               </button>
+
+              <PWAInstallButton />
 
               <button
                 type="button"
@@ -2941,7 +2959,7 @@ export default function App() {
             </div>
           </div>
 
-          <footer className="flex flex-wrap items-center justify-center gap-4 text-xs text-amber-100/80">
+          <footer className="relative z-10 flex flex-wrap items-center justify-center gap-4 text-xs text-amber-100/85 pb-1">
             <button
               type="button"
               onClick={() => setLegalModal('about')}
@@ -3047,6 +3065,7 @@ export default function App() {
         onClear={() => {
           clearHighScores();
           setHighScores([]);
+          setCareerTotalCash(0);
         }}
       />
 
@@ -3058,6 +3077,7 @@ export default function App() {
       />
 
       <LegalInfoModal mode={legalModal} onClose={() => setLegalModal(null)} />
+      <OfflineIndicator />
     </div>
   );
 }
