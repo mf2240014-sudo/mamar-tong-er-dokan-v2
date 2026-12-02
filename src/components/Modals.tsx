@@ -299,9 +299,9 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, onClose }) => {
 
         <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3 text-sm leading-relaxed">
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-            <p className="font-bold text-amber-950">১. এন্ডলেস মোড ও ৩টি চায়ের কাপ জীবন (☕☕☕)</p>
+            <p className="font-bold text-amber-950">১. এন্ডলেস মোড ও ৩টি লাইফ (❤️❤️❤️)</p>
             <p className="text-xs sm:text-sm text-amber-900/80 mt-0.5">
-              কোনো রাউন্ড লিমিট নাই—একটার পর একটা খদ্দের আসতেই থাকবো! ভুল সিদ্ধান্ত নিলে বা টাইমার (⏱️) শেষ হইয়া গেলে ১টা চায়ের কাপ ভাইঙ্গা যাইবো (💔)। ৩টা কাপ শেষ হইলে গেম ওভার!
+              কোনো রাউন্ড লিমিট নাই—একটার পর একটা খদ্দের আসতেই থাকবো! ভুল সিদ্ধান্ত নিলে বা টাইমার (⏱️) শেষ হইয়া গেলে ১টা লাইফ কমে যাইবো (💔)। ৩টা লাইফ শেষ হইলে গেম ওভার!
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-zinc-100 border border-zinc-300">
@@ -310,16 +310,16 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, onClose }) => {
               নিচের দুইটা বাটনই একই রঙের—কোনো রঙের হিন্ট নাই! তাই খদ্দেরের কথা মন দিয়া শুনো। স্কুল ড্রেস ছাড়াও ছদ্মবেশী কিশোর ভার্সিটির ছাত্র সাইজা সিগারেট চাইতে পারে—অবশ্যই <strong>&quot;বয়স ও আইডি চেক করো 🪪&quot;</strong> চাপবা!
             </p>
           </div>
-          <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
-            <p className="font-bold text-sky-950">৩. হঠাৎ ঝুম বৃষ্টি ও ডাবল বোনাস (🌧️ ২x)</p>
-            <p className="text-xs sm:text-sm text-sky-900/80 mt-0.5">
-              হঠাৎ আকাশ কালা কইরা ঝুম বৃষ্টি নামলে বৃষ্টিভেজা খদ্দেরদের গরম আদা-লেবুর রং চা ও সিঙ্গারা দিয়া পাও <strong>২x ডাবল টাকা বোনাস</strong>!
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+            <p className="font-bold text-emerald-950">৩. আস্তে আস্তে কঠিন চ্যালেঞ্জ ও নতুন অতিথি! (🔥)</p>
+            <p className="text-xs sm:text-sm text-emerald-900/80 mt-0.5">
+              পয়েন্ট বাড়ার সাথে সাথে সময়ের চাপ বাড়বো—আর শুরুর পরিচিত কাস্টমারদের পর হাজির হইবো <strong>ভাইরাল ফুড ব্লগার</strong>, <strong>তাড়াহুড়োয় থাকা অফিস বস্</strong>, <strong>বিদেশি ট্যুরিস্ট</strong> আর <strong>চাঁদাবাজ নেতা</strong>!
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-red-50 border border-red-200">
-            <p className="font-bold text-red-900">৪. ফাতরা গ্যাং তাড়াও ও চাঁদাবাজকে থাপ্পড়! (✋🚓)</p>
+            <p className="font-bold text-red-900">৪. চাঁদাবাজ ও নেতাকে কড়া জবাব দাও! (✋🚓)</p>
             <p className="text-xs sm:text-sm text-red-900/80 mt-0.5">
-              ফাতরা পোলাপাইন বাকিতে চাইলে সোজা না বলো, আর চাঁদাবাজ মাস্তান ভয় দেখাইলে স্ক্রিনে সোয়াইপ কইরা অথবা থাপ্পড় বাটনে <strong>ঠাস থাপ্পড় ও ৯৯৯ কল</strong> দিয়া জিতে নাও +৳১০০ ও ⭐১০০ সম্মান!
+              ফাতরা পোলাপাইনকে বাকি না দিয়া ফিরায়া দাও, মাস্তানকে <strong>ঠাস থাপ্পড় ও ৯৯৯ কল</strong> দাও, আর চাঁদাবাজ নেতাকে <strong>কড়া জবাব দিয়া তাড়াও</strong>—জিতে নাও বিশাল বোনাস পয়েন্ট!
             </p>
           </div>
         </div>

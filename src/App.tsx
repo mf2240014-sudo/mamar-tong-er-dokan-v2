@@ -10,8 +10,6 @@ import {
   Flame,
   Hand,
   Music,
-  CloudRain,
-  Moon,
   Timer,
   Star,
 } from 'lucide-react';
@@ -28,7 +26,6 @@ import {
   MamaMood,
   Particle,
   PoliceOfficerEntity,
-  RainDrop,
   SlapEffect,
   TrafficVehicle,
   VoiceProsody,
@@ -38,7 +35,12 @@ import {
   getRankForRespect,
   pickEndlessEncounter,
 } from './data/menu';
-import { CustomAudioSlotId, VoiceRole, soundEngine } from './utils/sound';
+import {
+  CustomAudioSlotId,
+  DialogueSequenceStep,
+  VoiceRole,
+  soundEngine,
+} from './utils/sound';
 import {
   addCareerCash,
   clearHighScores,
@@ -72,7 +74,9 @@ const REACTION_HOLD_SEC = 1.1;
 const EXIT_DURATION_SEC = 0.35;
 
 function getVoiceRole(encounter: EncounterDef): VoiceRole {
-  if (encounter.category === 'chadabaz') return 'chadabaz';
+  if (encounter.category === 'chadabaz' || encounter.category === 'neta_chadabaz') {
+    return 'chadabaz';
+  }
   if (encounter.personaType === 'para_uncle') {
     return 'elderly';
   }
@@ -86,7 +90,7 @@ function getVoiceRole(encounter: EncounterDef): VoiceRole {
   if (
     encounter.category === 'gully_gang' ||
     encounter.category === 'arrogant_youtuber' ||
-    encounter.category === 'good_blogger'
+    encounter.category === 'viral_food_blogger'
   ) {
     return 'youth_swagger';
   }
@@ -94,12 +98,15 @@ function getVoiceRole(encounter: EncounterDef): VoiceRole {
 }
 
 function getInitialMp3Slot(encounter: EncounterDef): CustomAudioSlotId | undefined {
-  if (encounter.category === 'chadabaz') return 'chadabaz_threat';
+  if (encounter.category === 'chadabaz' || encounter.category === 'neta_chadabaz') {
+    return 'chadabaz_threat';
+  }
   if (encounter.category === 'underage_cigarette') return 'kid_voice';
   if (
     encounter.category === 'good_customer' ||
-    encounter.category === 'rain_customer' ||
-    encounter.category === 'good_blogger'
+    encounter.category === 'viral_food_blogger' ||
+    encounter.category === 'corporate_boss' ||
+    encounter.category === 'foreign_tourist'
   ) {
     return 'customer_voice';
   }
@@ -107,12 +114,11 @@ function getInitialMp3Slot(encounter: EncounterDef): CustomAudioSlotId | undefin
 }
 
 function getArrivalVoiceBaseName(encounter: EncounterDef): string | undefined {
+  if (encounter.arrivalVoiceBaseName) return encounter.arrivalVoiceBaseName;
   if (encounter.id === 'good_student_singara') return 'rafi_singara';
   if (encounter.personaType === 'para_uncle') return 'habib_chacha';
   if (encounter.id === 'good_office_cha') return 'office_worker';
   if (encounter.id === 'adult_cig_office') return 'karim_arrive';
-  if (encounter.category === 'good_blogger') return 'good_blogger';
-  if (encounter.category === 'rain_customer') return 'rain_customer';
   if (encounter.category === 'underage_cigarette') return 'kid_ask';
   if (encounter.category === 'disguised_underage') return 'disguised_teen_ask';
   if (encounter.category === 'gully_gang') return 'gang_ask';
@@ -121,8 +127,19 @@ function getArrivalVoiceBaseName(encounter: EncounterDef): string | undefined {
   return undefined;
 }
 
-function getDecisionTimeLimit(_totalTaka: number, _encounterNum: number): number {
-  return DECISION_TIMER_SEC;
+function getDecisionTimeLimit(points: number, encounter?: EncounterDef): number {
+  let base = DECISION_TIMER_SEC;
+  if (points >= 650) {
+    base = 3.4;
+  } else if (points >= 420) {
+    base = 3.9;
+  } else if (points >= 250) {
+    base = 4.4;
+  } else if (points >= 120) {
+    base = 4.9;
+  }
+  const modifier = encounter?.patienceModifierSec ?? 0;
+  return Math.max(2.6, Math.round((base + modifier) * 10) / 10);
 }
 
 function shuffleButtonPair(
@@ -154,11 +171,6 @@ interface WorldRuntime {
   dustTrailTimer: number;
   advancePending: boolean;
   reactionAudioDone: boolean;
-  isRaining: boolean;
-  isMidnightBonus: boolean;
-  rainDrops: RainDrop[];
-  lightningFlash: number;
-  lightningCooldown: number;
   chadabazSeq: {
     active: boolean;
     step: 1 | 2 | 3;
@@ -166,20 +178,6 @@ interface WorldRuntime {
     stepAudioDone: boolean;
     charRef: ActiveCharacter | null;
   };
-}
-
-function createRainDrops(width: number, height: number, count: number = 95): RainDrop[] {
-  const drops: RainDrop[] = [];
-  for (let i = 0; i < count; i++) {
-    drops.push({
-      x: Math.random() * (width + 120),
-      y: Math.random() * height,
-      len: 14 + Math.random() * 14,
-      speed: 520 + Math.random() * 240,
-      alpha: 0.35 + Math.random() * 0.35,
-    });
-  }
-  return drops;
 }
 
 export default function App() {
@@ -201,14 +199,13 @@ export default function App() {
   const [bestCombo, setBestCombo] = useState(0);
   const [servedTotal, setServedTotal] = useState(0);
   const [encounterIdx, setEncounterIdx] = useState(0);
-  const [isRaining, setIsRaining] = useState(false);
-  const [isMidnightBonus, setIsMidnightBonus] = useState(false);
   const [rankUpBanner, setRankUpBanner] = useState<string | null>(null);
 
   const [activeButtons, setActiveButtons] = useState<[DecisionButtonDef, DecisionButtonDef] | null>(null);
   const [isChadabazStage, setIsChadabazStage] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(() => soundEngine.isSpeaking());
   const [timerDisplaySec, setTimerDisplaySec] = useState<number>(DECISION_TIMER_SEC);
+  const [timerMaxSec, setTimerMaxSec] = useState<number>(DECISION_TIMER_SEC);
   const [timerUrgent, setTimerUrgent] = useState<boolean>(false);
 
   const [runLessons, setRunLessons] = useState<string[]>([]);
@@ -232,10 +229,7 @@ export default function App() {
   const livesRef = useRef(MAX_LIVES);
   const encounterIdxRef = useRef(0);
   const lastEncounterIdRef = useRef<string | null>(null);
-  const rainRoundsLeftRef = useRef(0);
-  const nextRainInRef = useRef(5);
-  const midnightRoundsLeftRef = useRef(0);
-  const nextMidnightInRef = useRef(7);
+  const seenEncounterIdsRef = useRef<Set<string>>(new Set());
 
   const totalTakaRef = useRef(0);
   const respectPointsRef = useRef(0);
@@ -301,11 +295,6 @@ export default function App() {
     dustTrailTimer: 0,
     advancePending: false,
     reactionAudioDone: true,
-    isRaining: false,
-    isMidnightBonus: false,
-    rainDrops: [],
-    lightningFlash: 0,
-    lightningCooldown: 4,
     chadabazSeq: {
       active: false,
       step: 1,
@@ -319,10 +308,8 @@ export default function App() {
     gameStateRef.current = gameState;
     if (gameState === 'PLAYING') {
       soundEngine.setStreetAmbience(true);
-      soundEngine.setRainAmbience(worldRef.current.isRaining);
     } else {
       soundEngine.setStreetAmbience(false);
-      soundEngine.setRainAmbience(false);
     }
   }, [gameState]);
 
@@ -543,15 +530,18 @@ export default function App() {
 
   const resetDecisionTimer = useCallback(
     (encounterNumber: number, customLimit?: number) => {
-      const maxSec = customLimit ?? getDecisionTimeLimit(totalTakaRef.current, encounterNumber);
+      const points = totalTakaRef.current + respectPointsRef.current;
+      const maxSec = customLimit ?? getDecisionTimeLimit(points, worldRef.current.character?.encounter);
       decisionTimeMaxRef.current = maxSec;
       decisionTimeLeftRef.current = maxSec;
       lastTimerDisplayedRef.current = maxSec;
+      setTimerMaxSec(maxSec);
       setTimerDisplaySec(maxSec);
       setTimerUrgent(false);
       if (timerBarRef.current) {
         timerBarRef.current.style.transform = 'scaleX(1)';
       }
+      void encounterNumber;
     },
     []
   );
@@ -564,14 +554,13 @@ export default function App() {
     setActiveButtons(null);
     setIsChadabazStage(false);
     soundEngine.stopSpeech();
-    soundEngine.setRainAmbience(false);
     soundEngine.setStreetAmbience(false);
     persistCurrentRun();
     setGameState('GAME_OVER');
     gameStateRef.current = 'GAME_OVER';
     soundEngine.playVoiceFile('game_over_mama', {
       volume: 0.85,
-      pauseMs: 300,
+      pauseMs: 400,
       fallbackText:
         'উফফ! আজকা অনেকগুলা ভুল সিদ্ধান্ত নিয়া ফালাইছি—দোকানটা আইজের মতো বন্ধ করন লাগবো!',
       role: 'mama_angry',
@@ -585,79 +574,25 @@ export default function App() {
         return;
       }
 
+      soundEngine.stopSpeech();
+
       const w = worldRef.current;
-
-      // Handle Periodic Monsoon Rain Event transitions
-      let rainJustStarted = false;
-      if (w.isRaining) {
-        rainRoundsLeftRef.current -= 1;
-        if (rainRoundsLeftRef.current <= 0) {
-          w.isRaining = false;
-          w.rainDrops = [];
-          setIsRaining(false);
-          soundEngine.setRainAmbience(false);
-          nextRainInRef.current = 4 + Math.floor(Math.random() * 3);
-          addFloatingText(w.width / 2, 130, '☀️ বৃষ্টি থামছে!', '#FDE68A', 'আকাশ পরিষ্কার হইছে');
-        }
-      } else {
-        nextRainInRef.current -= 1;
-        if (nextRainInRef.current <= 0) {
-          w.isRaining = true;
-          rainJustStarted = true;
-          rainRoundsLeftRef.current = 3;
-          w.rainDrops = createRainDrops(w.width, w.height, 100);
-          w.lightningFlash = 0.28;
-          setIsRaining(true);
-          soundEngine.setRainAmbience(true);
-          addFloatingText(
-            w.width / 2,
-            130,
-            '🌧️ হঠাৎ ঝুম বৃষ্টি!',
-            '#7DD3FC',
-            'বৃষ্টিভেজা খদ্দেরে ২x ডাবল বোনাস!'
-          );
-        }
-      }
-
-      // Handle Periodic Midnight Bonus Round (when not raining)
-      let midnightJustStarted = false;
-      if (w.isMidnightBonus) {
-        midnightRoundsLeftRef.current -= 1;
-        if (midnightRoundsLeftRef.current <= 0) {
-          w.isMidnightBonus = false;
-          setIsMidnightBonus(false);
-          nextMidnightInRef.current = 7 + Math.floor(Math.random() * 3);
-        }
-      } else if (!w.isRaining && !rainJustStarted) {
-        nextMidnightInRef.current -= 1;
-        if (nextMidnightInRef.current <= 0) {
-          w.isMidnightBonus = true;
-          midnightJustStarted = true;
-          midnightRoundsLeftRef.current = 3;
-          setIsMidnightBonus(true);
-          addFloatingText(
-            w.width / 2,
-            130,
-            '🌙 মাঝরাতের স্পেশাল ২x বোনাস!',
-            '#FDE047',
-            'সব ভালো খদ্দেরে ২x টাকা ও সম্মান!'
-          );
-        }
-      }
-
+      const points = totalTakaRef.current + respectPointsRef.current;
       const encounter = pickEndlessEncounter(
         idx,
-        w.isRaining,
-        rainJustStarted,
+        points,
+        seenEncounterIdsRef.current,
         lastEncounterIdRef.current
       );
       lastEncounterIdRef.current = encounter.id;
+      seenEncounterIdsRef.current.add(encounter.id);
 
       encounterIdxRef.current = idx;
       setEncounterIdx(idx);
       setActiveButtons(null);
       setIsChadabazStage(false);
-      resetDecisionTimer(idx);
+      const timeLimitSec = getDecisionTimeLimit(points, encounter);
+      resetDecisionTimer(idx, timeLimitSec);
 
       w.policeOfficer.active = false;
       w.policeOfficer.shoutVisible = false;
@@ -687,14 +622,11 @@ export default function App() {
           encounter.initialExpression ||
           (encounter.category === 'underage_cigarette'
             ? 'nervous'
-            : encounter.category === 'chadabaz'
+            : encounter.category === 'chadabaz' || encounter.category === 'neta_chadabaz'
             ? 'evil_smirk'
             : 'neutral'),
         showIdCard: false,
         showFoodProp: null,
-        isRainSoaked:
-          encounter.category === 'rain_customer' ||
-          (w.isRaining && encounter.category === 'good_customer'),
         slapRecoil: 0,
         popOutEyes: false,
         scaredRun: false,
@@ -709,39 +641,61 @@ export default function App() {
 
       w.character = char;
 
-      // Step 1 — Instant Cartoon Expression SFX + Studio MP3 / TTS on Arrival
       const role = getVoiceRole(encounter);
       const arrivalVoiceBaseName = getArrivalVoiceBaseName(encounter);
 
-      const startArrivalAudio = () => {
-        if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
-        if (midnightJustStarted) {
-          w.mamaShoutText = null;
-          w.mamaShoutTimer = 0;
-        }
-
-        if (encounter.category === 'chadabaz') {
-          soundEngine.playChadabazAlert();
-        } else if (
-          encounter.category === 'underage_cigarette' ||
-          encounter.category === 'disguised_underage'
-        ) {
-          soundEngine.playSneakyTiptoeBoing();
-        } else if (
-          encounter.category === 'gully_gang' ||
-          encounter.category === 'arrogant_youtuber'
-        ) {
-          soundEngine.playRecordScratchSwagger();
-        } else if (encounter.category === 'good_blogger') {
-          soundEngine.playCameraShutterChime();
-        }
-
+      if (encounter.mamaArrivalBn && encounter.mamaArrivalVoiceBaseName) {
+        const steps: DialogueSequenceStep[] = [
+          {
+            text: char.speechBn,
+            onStart: () => {
+              if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+              char.speechBn = encounter.initialSpeechBn;
+              char.bubbleVisible = true;
+              char.talkingTimer = 20;
+              w.mamaShoutText = null;
+              w.mamaShoutTimer = 0;
+            },
+            onAudioEnd: () => {
+              if (w.character === char) {
+                char.talkingTimer = 0;
+              }
+            },
+            options: {
+              role,
+              slot: getInitialMp3Slot(encounter),
+              voiceBaseName: arrivalVoiceBaseName,
+              voiceVolume: 0.85,
+              prosody: encounter.initialVoice,
+              pauseMs: 400,
+            },
+          },
+          {
+            text: encounter.mamaArrivalBn,
+            onStart: () => {
+              if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+              char.talkingTimer = 0;
+              w.mamaMood = 'cheerful';
+              w.mamaShoutText = encounter.mamaArrivalBn || null;
+              w.mamaShoutTimer = 8.0;
+            },
+            options: {
+              role: 'mama_cheerful',
+              voiceBaseName: encounter.mamaArrivalVoiceBaseName,
+              voiceVolume: 0.85,
+              prosody: encounter.mamaCheerfulVoice,
+              pauseMs: 400,
+            },
+          },
+        ];
+        soundEngine.speakSequence(steps);
+      } else {
         soundEngine.speakDialogue(
           char.speechBn,
           () => {
             if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
             char.bubbleVisible = true;
-            char.talkingTimer = 14;
+            char.talkingTimer = 18;
           },
           undefined,
           {
@@ -750,7 +704,7 @@ export default function App() {
             voiceBaseName: arrivalVoiceBaseName,
             voiceVolume: 0.85,
             prosody: encounter.initialVoice,
-            pauseMs: 300,
+            pauseMs: 400,
             onAudioEnd: () => {
               if (w.character === char) {
                 char.talkingTimer = 0;
@@ -758,23 +712,6 @@ export default function App() {
             },
           }
         );
-      };
-
-      if (midnightJustStarted) {
-        w.mamaMood = 'cheerful';
-        w.mamaShoutText =
-          'রাত গভীর হইয়া গেছে! এখন শুরু হইলো মিডনাইট বোনাস রাউন্ড—প্রতি কাপে ডাবল বকশিশ!';
-        w.mamaShoutTimer = 8.0;
-        soundEngine.playVoiceFile('midnight_bonus_start', {
-          volume: 0.85,
-          pauseMs: 300,
-          fallbackText:
-            'রাত গভীর হইয়া গেছে! এখন শুরু হইলো মিডনাইট বোনাস রাউন্ড—প্রতি কাপে ডাবল বকশিশ!',
-          role: 'mama_cheerful',
-          onFinish: startArrivalAudio,
-        });
-      } else {
-        startArrivalAudio();
       }
 
       // Prefetch stage 2 & Mama's reaction lines so every tap plays instantaneously
@@ -814,7 +751,7 @@ export default function App() {
         );
       }
     },
-    [addFloatingText, resetDecisionTimer, triggerGameOver]
+    [resetDecisionTimer, triggerGameOver]
   );
 
   const startEndlessGame = useCallback(() => {
@@ -830,10 +767,7 @@ export default function App() {
     bestComboRef.current = 0;
     servedTotalRef.current = 0;
     lastEncounterIdRef.current = null;
-    rainRoundsLeftRef.current = 0;
-    nextRainInRef.current = 5;
-    midnightRoundsLeftRef.current = 0;
-    nextMidnightInRef.current = 7;
+    seenEncounterIdsRef.current = new Set();
 
     setLives(MAX_LIVES);
     setTotalTaka(0);
@@ -841,8 +775,6 @@ export default function App() {
     setCombo(0);
     setBestCombo(0);
     setServedTotal(0);
-    setIsRaining(false);
-    setIsMidnightBonus(false);
     setRankUpBanner(null);
     setRunLessons([]);
     setRunHighlights({
@@ -867,17 +799,12 @@ export default function App() {
     w.mamaShoutText =
       'বিসমিল্লাহ বইলা দোকান খুললাম! আয় ভাই, গরম গরম দুধ চা আর মচমচে সিঙ্গারা রেডি!';
     w.mamaShoutTimer = 8.0;
-    w.isRaining = false;
-    w.isMidnightBonus = false;
-    w.rainDrops = [];
-    w.lightningFlash = 0;
 
     setActiveButtons(null);
     setIsChadabazStage(false);
     setGameState('PLAYING');
     gameStateRef.current = 'PLAYING';
     soundEngine.setStreetAmbience(true);
-    soundEngine.setRainAmbience(false);
 
     // Preload clear 0.90x exclamations for smooth reactions
     soundEngine.prefetchBengali('সেরা!', 'mama_cheerful');
@@ -889,7 +816,7 @@ export default function App() {
 
     soundEngine.playVoiceFile('game_start_mama', {
       volume: 0.85,
-      pauseMs: 300,
+      pauseMs: 400,
       fallbackText:
         'বিসমিল্লাহ বইলা দোকান খুললাম! আয় ভাই, গরম গরম দুধ চা আর মচমচে সিঙ্গারা রেডি!',
       role: 'mama_cheerful',
@@ -997,8 +924,11 @@ export default function App() {
         return;
       }
 
+      soundEngine.stopSpeech();
+
       const enc = char.encounter;
       const { counterTopY, faceY } = getPortraitSceneMetrics(w.width, w.height);
+      const points = totalTakaRef.current + respectPointsRef.current;
 
       setActiveButtons(null);
       setIsChadabazStage(false);
@@ -1015,12 +945,6 @@ export default function App() {
         w.mamaShoutText = mamaAskLine;
         w.mamaShoutTimer = 4.0;
 
-        if (isUnderage) {
-          soundEngine.playCartoonBoingShock();
-        } else {
-          soundEngine.playTap();
-        }
-
         char.stage = 2;
         char.speechBn = enc.stage2SpeechBn || '';
         char.bubbleVisible = false;
@@ -1032,67 +956,69 @@ export default function App() {
           char.expression = 'happy';
         }
 
-        resetDecisionTimer(encounterIdxRef.current, DECISION_TIMER_SEC);
+        resetDecisionTimer(encounterIdxRef.current, getDecisionTimeLimit(points, enc));
         setActiveButtons(enc.stage2Buttons ? shuffleButtonPair(enc.stage2Buttons) : null);
 
-        // Mama speaks his ID-check question out loud first, then customer responds!
-        soundEngine.speakDialogue(
-          mamaAskLine,
-          undefined,
-          () => {
-            if (
-              w.character !== char ||
-              char.phase !== 'interacting' ||
-              gameStateRef.current !== 'PLAYING'
-            ) {
-              return;
-            }
-            char.bubbleVisible = true;
-            char.talkingTimer = 0;
-            soundEngine.speakDialogue(
-              char.speechBn,
-              () => {
-                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
-                char.bubbleVisible = true;
-                char.talkingTimer = 14;
-              },
-              undefined,
-              {
-                role: isUnderage ? 'kid' : 'adult',
-                voiceBaseName: isDisguisedTeen
-                  ? 'disguised_teen_caught'
-                  : isSchoolKid
-                  ? 'school_kid_brother'
-                  : isKarimOffice
-                  ? 'karim_nid'
-                  : undefined,
-                voiceVolume: 0.85,
-                prosody: enc.stage2Voice,
-                pauseMs: 300,
-                onAudioEnd: () => {
-                  if (w.character === char) {
-                    char.talkingTimer = 0;
-                  }
-                },
-              }
-            );
+        // Strict sequential: Mama asks -> 0.4s pause -> Customer replies!
+        soundEngine.speakSequence([
+          {
+            text: mamaAskLine,
+            onStart: () => {
+              if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+              w.mamaMood = 'angry';
+              w.mamaShoutText = mamaAskLine;
+              w.mamaShoutTimer = 5.0;
+              char.talkingTimer = 0;
+            },
+            options: {
+              role: 'mama_cheerful',
+              voiceBaseName: isDisguisedTeen
+                ? 'mama_check_id'
+                : isKarimOffice
+                ? 'mama_ask_nid_karim'
+                : undefined,
+              voiceVolume: 0.85,
+              prosody: enc.mamaAskVoice,
+              pauseMs: 400,
+            },
           },
           {
-            role: 'mama_cheerful',
-            voiceBaseName: isDisguisedTeen
-              ? 'mama_check_id'
-              : isKarimOffice
-              ? 'mama_ask_nid_karim'
-              : undefined,
-            voiceVolume: 0.85,
-            prosody: enc.mamaAskVoice,
-            pauseMs: 300,
-          }
-        );
+            text: char.speechBn,
+            onStart: () => {
+              if (
+                w.character !== char ||
+                char.phase !== 'interacting' ||
+                gameStateRef.current !== 'PLAYING'
+              ) {
+                return;
+              }
+              char.bubbleVisible = true;
+              char.talkingTimer = 14;
+            },
+            onAudioEnd: () => {
+              if (w.character === char) {
+                char.talkingTimer = 0;
+              }
+            },
+            options: {
+              role: isUnderage ? 'kid' : 'adult',
+              voiceBaseName: isDisguisedTeen
+                ? 'disguised_teen_caught'
+                : isSchoolKid
+                ? 'school_kid_brother'
+                : isKarimOffice
+                ? 'karim_nid'
+                : undefined,
+              voiceVolume: 0.85,
+              prosody: enc.stage2Voice,
+              pauseMs: 400,
+            },
+          },
+        ]);
         return;
       }
 
-      // Hold character visibly while waiting for full voice onended + 300ms before sliding out!
+      // Single-step Mama reaction helper (waits for onended + 400ms before exiting)
       const beginReactionAndExit = (
         scaredRun: boolean,
         mamaMood: MamaMood,
@@ -1108,7 +1034,6 @@ export default function App() {
         char.scaredRun = scaredRun;
         char.speechBn = reactionBubble;
         char.bubbleVisible = true;
-        // Mama is speaking this reaction line; keep customer's lips closed while listening
         char.talkingTimer = 0;
         w.reactionAudioDone = false;
 
@@ -1129,7 +1054,7 @@ export default function App() {
             voiceBaseName,
             voiceVolume: 0.85,
             prosody: mamaProsody,
-            pauseMs: 300,
+            pauseMs: 400,
             onAudioEnd: () => {
               if (w.character === char) {
                 char.talkingTimer = 0;
@@ -1139,50 +1064,202 @@ export default function App() {
         );
       };
 
-      if (
-        outcome === 'serve_good' ||
-        outcome === 'serve_adult_verified'
-      ) {
+      // Handle Political Neta Chadabaz — Right Button: Brave Reject (+Huge Bonus)
+      if (outcome === 'brave_reject_neta') {
+        setRunHighlights((prev) => ({ ...prev, slappedChadabaz: true }));
+        awardSuccess(
+          enc.rewardTaka,
+          enc.rewardRespect,
+          enc.bonusTitleBn || '🔥 নেতা-তাড়ানো মেগা বোনাস!',
+          char.x,
+          counterTopY
+        );
+        spawnChadabazFireworks(char.x, faceY);
+        spawnScoldPanicJuice(char.x, faceY, counterTopY, false);
+        recordLesson(enc.moralLessonBn);
+
+        const mamaBraveLine =
+          enc.mamaCheerfulBn ||
+          'অ্যাই নেতাগিরি অন্য জায়গায় গিয়া দেখান! সৎ ব্যবসা করি, এক টাকাও চাঁদা দিমু না—এখান থেইকা ফুটেন!';
+        char.phase = 'reacting';
+        char.reactionTimer = REACTION_HOLD_SEC;
+        char.scaredRun = true;
+        char.expression = 'sweating';
+        char.speechBn = enc.successReactionBn;
+        char.bubbleVisible = false;
+        char.talkingTimer = 0;
+        w.reactionAudioDone = false;
+
+        w.mamaMood = 'angry';
+        w.mamaShoutText = mamaBraveLine;
+        w.mamaShoutTimer = 8.0;
+
+        soundEngine.speakSequence(
+          [
+            {
+              text: mamaBraveLine,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                w.mamaMood = 'angry';
+                w.mamaShoutText = mamaBraveLine;
+                w.mamaShoutTimer = 8.0;
+                char.talkingTimer = 0;
+              },
+              options: {
+                role: 'mama_angry',
+                voiceBaseName: enc.successMamaVoiceBaseName || 'mama_neta_brave',
+                voiceVolume: 0.85,
+                prosody: enc.mamaCheerfulVoice,
+                pauseMs: 400,
+              },
+            },
+            {
+              text: enc.successReactionBn,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                char.speechBn = enc.successReactionBn;
+                char.expression = 'sweating';
+                char.bubbleVisible = true;
+                char.talkingTimer = 14;
+              },
+              onAudioEnd: () => {
+                if (w.character === char) {
+                  char.talkingTimer = 0;
+                }
+              },
+              options: {
+                role: 'chadabaz',
+                voiceBaseName: enc.successCustomerVoiceBaseName || 'neta_scared',
+                voiceVolume: 0.85,
+                prosody: enc.successVoice,
+                pauseMs: 400,
+              },
+            },
+          ],
+          () => {
+            if (w.character === char) {
+              w.reactionAudioDone = true;
+            }
+          }
+        );
+        return;
+      }
+
+      // Handle Political Neta Chadabaz — Left Button: Pay Tea & Chadabaz (Deduct points/cash, NO heart lost)
+      if (outcome === 'pay_neta_chadabaz') {
+        setRunHighlights((prev) => ({ ...prev, paidChadabaz: true }));
+        comboRef.current = 0;
+        setCombo(0);
+
+        const cashPenalty = Math.min(totalTakaRef.current, 50);
+        totalTakaRef.current = Math.max(0, totalTakaRef.current - cashPenalty);
+        setTotalTaka(totalTakaRef.current);
+
+        respectPointsRef.current = Math.max(0, respectPointsRef.current - 30);
+        setRespectPoints(respectPointsRef.current);
+
+        addFloatingText(
+          char.x,
+          counterTopY - 120,
+          `${cashPenalty > 0 ? `-৳${cashPenalty}  ` : ''}⭐-30`,
+          '#FBBF24',
+          'চাঁদা দিলে পয়েন্ট কমে! (লাইফ অক্ষত)'
+        );
+        recordLesson(enc.moralLessonBn);
+
+        const netaFailLine =
+          enc.failReactionBn ||
+          'হুম! এই তো বুদ্ধিমানের মতো কাজ করলি—ঠিকমতো ব্যবসা কর!';
+        const mamaGiveLine =
+          enc.mamaActionShoutBn ||
+          'আচ্ছা নেতা ভাই, ঝামেলা কইরেন না—এই নেন গরম চা আর চাঁদার টাকাটা ধরেন!';
+        char.phase = 'reacting';
+        char.reactionTimer = REACTION_HOLD_SEC;
+        char.scaredRun = false;
+        char.expression = 'evil_smirk';
+        char.showFoodProp = 'tea_cup';
+        char.speechBn = netaFailLine;
+        char.bubbleVisible = false;
+        char.talkingTimer = 0;
+        w.reactionAudioDone = false;
+
+        w.mamaMood = 'cheerful';
+        w.mamaShoutText = mamaGiveLine;
+        w.mamaShoutTimer = 8.0;
+
+        soundEngine.speakSequence(
+          [
+            {
+              text: mamaGiveLine,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                w.mamaMood = 'cheerful';
+                w.mamaShoutText = mamaGiveLine;
+                w.mamaShoutTimer = 8.0;
+                char.talkingTimer = 0;
+              },
+              options: {
+                role: 'mama_cheerful',
+                voiceBaseName: enc.failMamaVoiceBaseName || 'mama_neta_give',
+                voiceVolume: 0.85,
+                prosody: enc.mamaShoutVoice,
+                pauseMs: 400,
+              },
+            },
+            {
+              text: netaFailLine,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                char.speechBn = netaFailLine;
+                char.expression = 'evil_smirk';
+                char.bubbleVisible = true;
+                char.talkingTimer = 14;
+              },
+              onAudioEnd: () => {
+                if (w.character === char) {
+                  char.talkingTimer = 0;
+                }
+              },
+              options: {
+                role: 'chadabaz',
+                voiceBaseName: enc.failCustomerVoiceBaseName || 'neta_happy',
+                voiceVolume: 0.85,
+                prosody: enc.failVoice,
+                pauseMs: 400,
+              },
+            },
+          ],
+          () => {
+            if (w.character === char) {
+              w.reactionAudioDone = true;
+            }
+          }
+        );
+        return;
+      }
+
+      if (outcome === 'serve_good' || outcome === 'serve_adult_verified') {
         const isTeaServe =
           enc.id.includes('tea') ||
           enc.id.includes('cha') ||
           enc.id === 'adult_cig_office' ||
           enc.personaType === 'para_uncle' ||
-          enc.category === 'rain_customer' ||
-          enc.category === 'good_blogger';
+          enc.personaType === 'corporate_boss' ||
+          enc.personaType === 'foreign_tourist' ||
+          enc.personaType === 'viral_food_blogger';
 
-        if (isTeaServe) {
-          soundEngine.playTeaPour();
-          if (enc.personaType === 'para_uncle') {
-            soundEngine.playTeaSlurp(0.45);
-          }
-        } else {
-          soundEngine.playOilSizzle();
-        }
-        if (enc.category === 'good_blogger') {
-          soundEngine.playCameraShutterChime();
-        }
-
-        if (enc.category === 'good_blogger') {
+        const isViralBlogger = enc.category === 'viral_food_blogger';
+        if (isViralBlogger) {
           setRunHighlights((prev) => ({ ...prev, reviewedByGoodBlogger: true }));
         }
 
-        const isDoubleRain =
-          w.isRaining &&
-          (enc.category === 'rain_customer' || enc.category === 'good_customer') &&
-          outcome === 'serve_good';
-        const isDoubleMidnight = w.isMidnightBonus;
-        const isDoubleBonus = isDoubleRain || isDoubleMidnight;
-
         const baseTaka = enc.rewardTaka;
-        const finalTaka = isDoubleBonus ? baseTaka * 2 : baseTaka;
-        const finalRespect = isDoubleBonus ? enc.rewardRespect + 15 : enc.rewardRespect;
-        const badge = isDoubleRain
-          ? '🌧️ ২x বৃষ্টি বোনাস!'
-          : isDoubleMidnight
-          ? '🌙 ২x মিডনাইট বোনাস!'
-          : enc.category === 'good_blogger'
-          ? '📷 ভাইরাল রিভিউ বোনাস!'
+        const finalTaka = isViralBlogger ? baseTaka * 2 : baseTaka;
+        const finalRespect = isViralBlogger ? enc.rewardRespect * 2 : enc.rewardRespect;
+        const badge = isViralBlogger
+          ? enc.bonusTitleBn || '🎙️ ২x ভাইরাল ডাবল বোনাস!'
+          : enc.bonusTitleBn
+          ? enc.bonusTitleBn
           : outcome === 'serve_adult_verified'
           ? '১৮+ যাচাই সঠিক!'
           : 'দারুণ সেবা!';
@@ -1195,25 +1272,71 @@ export default function App() {
         const mamaCheerful =
           enc.mamaCheerfulBn || 'আরে আয় আয় ভাই, বইসা পড়! কড়া কইরা দুধ চা বানাইতাছি!';
 
-        if (enc.category === 'good_blogger') {
-          beginReactionAndExit(
-            false,
-            'cheerful',
-            mamaCheerful,
-            enc.successReactionBn,
-            mamaCheerful,
-            enc.mamaCheerfulVoice || {
-              rate: '-8%',
-              pitch: '-5%',
-              rateNum: 0.92,
-              pitchNum: 0.95,
-              volume: 0.6,
-            },
-            'mama_welcome_blogger',
-            'mama_cheerful'
+        // New progressive characters (Blogger, Boss, Tourist): Customer happy -> 0.4s -> Mama reply
+        if (enc.successCustomerVoiceBaseName && enc.successMamaVoiceBaseName) {
+          char.phase = 'reacting';
+          char.reactionTimer = REACTION_HOLD_SEC;
+          char.scaredRun = false;
+          char.speechBn = enc.successReactionBn;
+          char.bubbleVisible = true;
+          char.talkingTimer = 0;
+          w.reactionAudioDone = false;
+
+          w.mamaMood = 'cheerful';
+          w.mamaShoutText = null;
+          w.mamaShoutTimer = 0;
+
+          soundEngine.speakSequence(
+            [
+              {
+                text: enc.successReactionBn,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.speechBn = enc.successReactionBn;
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 16;
+                },
+                onAudioEnd: () => {
+                  if (w.character === char) {
+                    char.talkingTimer = 0;
+                  }
+                },
+                options: {
+                  role: getVoiceRole(enc),
+                  voiceBaseName: enc.successCustomerVoiceBaseName,
+                  voiceVolume: 0.85,
+                  prosody: enc.successVoice,
+                  pauseMs: 400,
+                },
+              },
+              {
+                text: mamaCheerful,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.talkingTimer = 0;
+                  w.mamaMood = 'cheerful';
+                  w.mamaShoutText = mamaCheerful;
+                  w.mamaShoutTimer = 8.0;
+                },
+                options: {
+                  role: 'mama_cheerful',
+                  voiceBaseName: enc.successMamaVoiceBaseName,
+                  voiceVolume: 0.85,
+                  prosody: enc.mamaCheerfulVoice,
+                  pauseMs: 400,
+                },
+              },
+            ],
+            () => {
+              if (w.character === char) {
+                w.reactionAudioDone = true;
+              }
+            }
           );
-        } else if (enc.id === 'adult_cig_office' && outcome === 'serve_adult_verified') {
-          // Karim Bhai plays karim_happy directly with his thank-you line
+          return;
+        }
+
+        if (enc.id === 'adult_cig_office' && outcome === 'serve_adult_verified') {
           char.phase = 'reacting';
           char.reactionTimer = REACTION_HOLD_SEC;
           char.scaredRun = false;
@@ -1228,7 +1351,7 @@ export default function App() {
 
           soundEngine.playVoiceFile('karim_happy', {
             volume: 0.85,
-            pauseMs: 300,
+            pauseMs: 400,
             fallbackText: enc.successReactionBn,
             role: 'adult',
             prosody: enc.successVoice || {
@@ -1256,7 +1379,6 @@ export default function App() {
             },
           });
         } else if (enc.id === 'good_student_singara') {
-          // Two-step reaction for Rafi: mama_give_singara -> wait onended + 300ms -> rafi_happy
           char.phase = 'reacting';
           char.reactionTimer = REACTION_HOLD_SEC;
           char.scaredRun = false;
@@ -1269,189 +1391,171 @@ export default function App() {
           w.mamaShoutText = mamaCheerful;
           w.mamaShoutTimer = 8.0;
 
-          soundEngine.playVoiceFile('mama_give_singara', {
-            volume: 0.85,
-            pauseMs: 300,
-            fallbackText: mamaCheerful,
-            role: 'mama_cheerful',
-            prosody: enc.mamaCheerfulVoice || {
-              rate: '-8%',
-              pitch: '-5%',
-              rateNum: 0.92,
-              pitchNum: 0.95,
-              volume: 0.6,
-            },
-            onFinish: () => {
-              if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
-              char.speechBn = enc.successReactionBn;
-              char.bubbleVisible = true;
-              char.talkingTimer = 0;
-
-              soundEngine.playVoiceFile('rafi_happy', {
-                volume: 0.85,
-                pauseMs: 300,
-                fallbackText: enc.successReactionBn,
-                role: 'kid',
-                prosody: enc.successVoice || {
-                  rate: '+2%',
-                  pitch: '+38%',
-                  rateNum: 1.02,
-                  pitchNum: 1.38,
-                  volume: 0.65,
-                },
+          soundEngine.speakSequence(
+            [
+              {
+                text: mamaCheerful,
                 onStart: () => {
-                  if (w.character === char && gameStateRef.current === 'PLAYING') {
-                    char.bubbleVisible = true;
-                    char.talkingTimer = 10;
-                  }
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  w.mamaMood = 'cheerful';
+                  w.mamaShoutText = mamaCheerful;
+                  w.mamaShoutTimer = 8.0;
+                  char.talkingTimer = 0;
+                },
+                options: {
+                  role: 'mama_cheerful',
+                  voiceBaseName: 'mama_give_singara',
+                  voiceVolume: 0.85,
+                  prosody: enc.mamaCheerfulVoice,
+                  pauseMs: 400,
+                },
+              },
+              {
+                text: enc.successReactionBn,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.speechBn = enc.successReactionBn;
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 10;
                 },
                 onAudioEnd: () => {
                   if (w.character === char) {
                     char.talkingTimer = 0;
                   }
                 },
-                onFinish: () => {
-                  if (w.character === char) {
-                    w.reactionAudioDone = true;
-                  }
+                options: {
+                  role: 'kid',
+                  voiceBaseName: 'rafi_happy',
+                  voiceVolume: 0.85,
+                  prosody: enc.successVoice,
+                  pauseMs: 400,
                 },
-              });
-            },
-          });
-        } else if (enc.personaType === 'para_uncle') {
-          // Two-step reaction for Habib Chacha: mama_serve_habib -> wait onended + 300ms -> habib_happy
-          char.phase = 'reacting';
-          char.reactionTimer = REACTION_HOLD_SEC;
-          char.scaredRun = false;
-          char.speechBn = enc.successReactionBn;
-          char.bubbleVisible = false;
-          char.talkingTimer = 0;
-          w.reactionAudioDone = false;
-
-          w.mamaMood = 'cheerful';
-          w.mamaShoutText = mamaCheerful;
-          w.mamaShoutTimer = 8.0;
-
-          soundEngine.playVoiceFile('mama_serve_habib', {
-            volume: 0.85,
-            pauseMs: 300,
-            fallbackText: mamaCheerful,
-            role: 'mama_cheerful',
-            prosody: enc.mamaCheerfulVoice || {
-              rate: '-8%',
-              pitch: '-5%',
-              rateNum: 0.92,
-              pitchNum: 0.95,
-              volume: 0.6,
-            },
-            onFinish: () => {
-              if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
-              char.speechBn = enc.successReactionBn;
-              char.bubbleVisible = true;
-              char.talkingTimer = 0;
-
-              soundEngine.playVoiceFile('habib_happy', {
-                volume: 0.85,
-                pauseMs: 300,
-                fallbackText: enc.successReactionBn,
-                role: 'elderly',
-                prosody: enc.successVoice || {
-                  rate: '-15%',
-                  pitch: '-25%',
-                  rateNum: 0.85,
-                  pitchNum: 0.75,
-                  volume: 0.65,
-                },
-                onStart: () => {
-                  if (w.character === char && gameStateRef.current === 'PLAYING') {
-                    char.bubbleVisible = true;
-                    char.talkingTimer = 10;
-                  }
-                },
-                onAudioEnd: () => {
-                  if (w.character === char) {
-                    char.talkingTimer = 0;
-                  }
-                },
-                onFinish: () => {
-                  if (w.character === char) {
-                    w.reactionAudioDone = true;
-                  }
-                },
-              });
-            },
-          });
-        } else if (
-          enc.personaType === 'office_worker' ||
-          enc.personaType === 'rain_customer'
-        ) {
-          // Two-step reaction: Mama plays mama_happy -> wait onended + 300ms -> customer plays chacha_happy
-          char.phase = 'reacting';
-          char.reactionTimer = REACTION_HOLD_SEC;
-          char.scaredRun = false;
-          char.speechBn = enc.successReactionBn;
-          char.bubbleVisible = false;
-          char.talkingTimer = 0;
-          w.reactionAudioDone = false;
-
-          w.mamaMood = 'cheerful';
-          w.mamaShoutText = mamaCheerful;
-          w.mamaShoutTimer = 8.0;
-
-          soundEngine.speakDialogue(
-            mamaCheerful,
-            undefined,
+              },
+            ],
             () => {
-              if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
-              char.speechBn = enc.successReactionBn;
-              char.bubbleVisible = true;
-              char.talkingTimer = 0;
+              if (w.character === char) {
+                w.reactionAudioDone = true;
+              }
+            }
+          );
+        } else if (enc.personaType === 'para_uncle') {
+          char.phase = 'reacting';
+          char.reactionTimer = REACTION_HOLD_SEC;
+          char.scaredRun = false;
+          char.speechBn = enc.successReactionBn;
+          char.bubbleVisible = false;
+          char.talkingTimer = 0;
+          w.reactionAudioDone = false;
 
-              soundEngine.speakDialogue(
-                enc.successReactionBn,
-                () => {
-                  if (w.character === char && gameStateRef.current === 'PLAYING') {
-                    char.bubbleVisible = true;
-                    char.talkingTimer = 10;
-                  }
+          w.mamaMood = 'cheerful';
+          w.mamaShoutText = mamaCheerful;
+          w.mamaShoutTimer = 8.0;
+
+          soundEngine.speakSequence(
+            [
+              {
+                text: mamaCheerful,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  w.mamaMood = 'cheerful';
+                  w.mamaShoutText = mamaCheerful;
+                  w.mamaShoutTimer = 8.0;
+                  char.talkingTimer = 0;
                 },
-                () => {
+                options: {
+                  role: 'mama_cheerful',
+                  voiceBaseName: 'mama_serve_habib',
+                  voiceVolume: 0.85,
+                  prosody: enc.mamaCheerfulVoice,
+                  pauseMs: 400,
+                },
+              },
+              {
+                text: enc.successReactionBn,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.speechBn = enc.successReactionBn;
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 10;
+                },
+                onAudioEnd: () => {
                   if (w.character === char) {
-                    w.reactionAudioDone = true;
+                    char.talkingTimer = 0;
                   }
                 },
-                {
+                options: {
+                  role: 'elderly',
+                  voiceBaseName: 'habib_happy',
+                  voiceVolume: 0.85,
+                  prosody: enc.successVoice,
+                  pauseMs: 400,
+                },
+              },
+            ],
+            () => {
+              if (w.character === char) {
+                w.reactionAudioDone = true;
+              }
+            }
+          );
+        } else if (enc.personaType === 'office_worker') {
+          char.phase = 'reacting';
+          char.reactionTimer = REACTION_HOLD_SEC;
+          char.scaredRun = false;
+          char.speechBn = enc.successReactionBn;
+          char.bubbleVisible = false;
+          char.talkingTimer = 0;
+          w.reactionAudioDone = false;
+
+          w.mamaMood = 'cheerful';
+          w.mamaShoutText = mamaCheerful;
+          w.mamaShoutTimer = 8.0;
+
+          soundEngine.speakSequence(
+            [
+              {
+                text: mamaCheerful,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  w.mamaMood = 'cheerful';
+                  w.mamaShoutText = mamaCheerful;
+                  w.mamaShoutTimer = 8.0;
+                  char.talkingTimer = 0;
+                },
+                options: {
+                  role: 'mama_cheerful',
+                  voiceBaseName: 'mama_happy',
+                  voiceVolume: 0.85,
+                  prosody: enc.mamaCheerfulVoice,
+                  pauseMs: 400,
+                },
+              },
+              {
+                text: enc.successReactionBn,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.speechBn = enc.successReactionBn;
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 10;
+                },
+                onAudioEnd: () => {
+                  if (w.character === char) {
+                    char.talkingTimer = 0;
+                  }
+                },
+                options: {
                   role: 'adult',
                   voiceBaseName: 'chacha_happy',
                   voiceVolume: 0.85,
-                  prosody: enc.successVoice || {
-                    rate: '-15%',
-                    pitch: '-25%',
-                    rateNum: 0.85,
-                    pitchNum: 0.75,
-                    volume: 0.65,
-                  },
-                  pauseMs: 300,
-                  onAudioEnd: () => {
-                    if (w.character === char) {
-                      char.talkingTimer = 0;
-                    }
-                  },
-                }
-              );
-            },
-            {
-              role: 'mama_cheerful',
-              voiceBaseName: 'mama_happy',
-              voiceVolume: 0.85,
-              prosody: enc.mamaCheerfulVoice || {
-                rate: '-8%',
-                pitch: '-5%',
-                rateNum: 0.92,
-                pitchNum: 0.95,
-                volume: 0.6,
+                  prosody: enc.successVoice,
+                  pauseMs: 400,
+                },
               },
-              pauseMs: 300,
+            ],
+            () => {
+              if (w.character === char) {
+                w.reactionAudioDone = true;
+              }
             }
           );
         } else {
@@ -1479,7 +1583,6 @@ export default function App() {
         if (enc.category === 'disguised_underage') {
           setRunHighlights((prev) => ({ ...prev, caughtDisguisedKid: true }));
         }
-        soundEngine.playCartoonBoingShock();
         char.expression = 'crying';
         char.popOutEyes = true;
         awardSuccess(
@@ -1507,74 +1610,63 @@ export default function App() {
         w.mamaShoutText = mamaShout;
         w.mamaShoutTimer = 8.0;
 
-        // Step 1: Mama scolds School Kid / Teen -> wait onended + 300ms -> Step 2: Kid runs away scared!
-        soundEngine.speakDialogue(
-          mamaShout,
-          undefined,
-          () => {
-            if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
-            soundEngine.playComicalRunAwayWhistle();
-            char.scaredRun = true;
-            char.expression = 'crying';
-            char.popOutEyes = true;
-            char.speechBn = enc.successReactionBn;
-            char.bubbleVisible = true;
-            char.talkingTimer = 0;
-            spawnScoldPanicJuice(char.x, faceY, counterTopY, false);
-
-            soundEngine.speakDialogue(
-              enc.successReactionBn,
-              () => {
-                if (w.character === char && gameStateRef.current === 'PLAYING') {
-                  char.bubbleVisible = true;
-                  char.talkingTimer = 10;
-                }
+        // Step 1: Mama scolds -> 0.4s pause -> Step 2: Kid runs away scared!
+        soundEngine.speakSequence(
+          [
+            {
+              text: mamaShout,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                w.mamaMood = 'angry';
+                w.mamaShoutText = mamaShout;
+                w.mamaShoutTimer = 8.0;
+                char.talkingTimer = 0;
               },
-              () => {
+              options: {
+                role: 'mama_angry',
+                voiceBaseName:
+                  enc.category === 'underage_cigarette' ? 'mama_scold_brother' : 'mama_scold_kid',
+                voiceVolume: 0.85,
+                prosody: enc.mamaShoutVoice,
+                pauseMs: 400,
+              },
+            },
+            {
+              text: enc.successReactionBn,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                char.scaredRun = true;
+                char.expression = 'crying';
+                char.popOutEyes = true;
+                char.speechBn = enc.successReactionBn;
+                char.bubbleVisible = true;
+                char.talkingTimer = 10;
+                spawnScoldPanicJuice(char.x, faceY, counterTopY, false);
+              },
+              onAudioEnd: () => {
                 if (w.character === char) {
-                  w.reactionAudioDone = true;
+                  char.talkingTimer = 0;
                 }
               },
-              {
+              options: {
                 role: 'kid',
                 voiceBaseName: 'kid_scared',
                 voiceVolume: 0.85,
-                prosody: enc.successVoice || {
-                  rate: '+2%',
-                  pitch: '+38%',
-                  rateNum: 1.02,
-                  pitchNum: 1.38,
-                  volume: 0.65,
-                },
-                pauseMs: 300,
-                onAudioEnd: () => {
-                  if (w.character === char) {
-                    char.talkingTimer = 0;
-                  }
-                },
-              }
-            );
-          },
-          {
-            role: 'mama_angry',
-            voiceBaseName:
-              enc.category === 'underage_cigarette' ? 'mama_scold_brother' : 'mama_scold_kid',
-            voiceVolume: 0.85,
-            prosody: enc.mamaShoutVoice || {
-              rate: '-2%',
-              pitch: '-22%',
-              rateNum: 0.98,
-              pitchNum: 0.78,
-              volume: 0.85,
+                prosody: enc.successVoice,
+                pauseMs: 400,
+              },
             },
-            pauseMs: 300,
+          ],
+          () => {
+            if (w.character === char) {
+              w.reactionAudioDone = true;
+            }
           }
         );
         return;
       }
 
       if (outcome === 'reject_baki_good') {
-        soundEngine.playBuzzerHornFail();
         char.expression = 'sweating';
         awardSuccess(
           enc.rewardTaka,
@@ -1608,7 +1700,6 @@ export default function App() {
       }
 
       if (outcome === 'slap_and_call_999') {
-        // Step 1 (Slap Impact — 0s to 1.5s+): Giant slap hand + THWACK + screen shake + dizzy stars/birds + Mama's slap voice!
         setRunHighlights((prev) => ({ ...prev, slappedChadabaz: true }));
         w.slapEffect = {
           active: true,
@@ -1664,20 +1755,21 @@ export default function App() {
               pitchNum: 0.78,
               volume: 0.85,
             },
-            pauseMs: 300,
+            pauseMs: 400,
           }
         );
         return;
       }
 
-      // Negative / mistake outcomes -> BREAK 1 TEA CUP LIFE (💔) + REACTION HOLD
+      // Negative / mistake outcomes -> BREAK 1 HEART LIFE (💔) + REACTION HOLD
       let wrongVoiceBaseName: string | undefined;
       let wrongMamaLine = 'হায় হায়! ভুল কইরা ফালাইলাম!';
       if (outcome === 'refuse_good') {
         loseLifeAndPenalize(15, 'ভালো খদ্দের ফিরায়া দিছো!', char.x, counterTopY);
         char.expression = 'angry';
-        wrongVoiceBaseName = 'mama_wrong_good';
+        wrongVoiceBaseName = enc.failMamaVoiceBaseName || 'mama_wrong_good';
         wrongMamaLine =
+          enc.mamaFailShoutBn ||
           'আরে ইশ! লক্ষ্মী কাস্টমারটারে ভুল কইরা ফিরায়া দিলাম রে—আজকা কপালে শনি আছে!';
       } else if (outcome === 'sell_underage_bad') {
         loseLifeAndPenalize(
@@ -1715,7 +1807,7 @@ export default function App() {
 
         soundEngine.playVoiceFile('karim_angry', {
           volume: 0.85,
-          pauseMs: 300,
+          pauseMs: 400,
           fallbackText: karimAngryLine,
           role: 'adult',
           prosody: enc.failVoice,
@@ -1762,8 +1854,74 @@ export default function App() {
       recordLesson(enc.moralLessonBn);
 
       if (outcome === 'refuse_good') {
+        // New progressive characters (Blogger, Boss, Tourist): Customer angry -> 0.4s -> Mama regret
+        if (enc.failCustomerVoiceBaseName && enc.failMamaVoiceBaseName) {
+          const customerFailLine =
+            enc.failReactionBn || 'আজব ব্যবহার তো! আর আসমু না!';
+          char.phase = 'reacting';
+          char.reactionTimer = REACTION_HOLD_SEC;
+          char.scaredRun = true;
+          char.expression = 'angry';
+          char.speechBn = customerFailLine;
+          char.bubbleVisible = true;
+          char.talkingTimer = 0;
+          w.reactionAudioDone = false;
+
+          w.mamaMood = 'angry';
+          w.mamaShoutText = null;
+          w.mamaShoutTimer = 0;
+
+          soundEngine.speakSequence(
+            [
+              {
+                text: customerFailLine,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.speechBn = customerFailLine;
+                  char.bubbleVisible = true;
+                  char.talkingTimer = 16;
+                },
+                onAudioEnd: () => {
+                  if (w.character === char) {
+                    char.talkingTimer = 0;
+                  }
+                },
+                options: {
+                  role: getVoiceRole(enc),
+                  voiceBaseName: enc.failCustomerVoiceBaseName,
+                  voiceVolume: 0.85,
+                  prosody: enc.failVoice,
+                  pauseMs: 400,
+                },
+              },
+              {
+                text: wrongMamaLine,
+                onStart: () => {
+                  if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                  char.talkingTimer = 0;
+                  w.mamaMood = 'angry';
+                  w.mamaShoutText = wrongMamaLine;
+                  w.mamaShoutTimer = 8.0;
+                },
+                options: {
+                  role: 'mama_angry',
+                  voiceBaseName: enc.failMamaVoiceBaseName,
+                  voiceVolume: 0.85,
+                  prosody: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
+                  pauseMs: 400,
+                },
+              },
+            ],
+            () => {
+              if (w.character === char) {
+                w.reactionAudioDone = true;
+              }
+            }
+          );
+          return;
+        }
+
         if (enc.id === 'good_student_singara') {
-          // Rafi looks sad and plays rafi_sad before leaving
           const rafiSadLine = 'দুরু মামা, আমার লেট হইয়া গেল!';
           char.phase = 'reacting';
           char.reactionTimer = REACTION_HOLD_SEC;
@@ -1780,7 +1938,7 @@ export default function App() {
 
           soundEngine.playVoiceFile('rafi_sad', {
             volume: 0.85,
-            pauseMs: 300,
+            pauseMs: 400,
             fallbackText: rafiSadLine,
             role: 'kid',
             prosody: enc.failVoice,
@@ -1805,7 +1963,6 @@ export default function App() {
         }
 
         if (enc.personaType === 'para_uncle') {
-          // Habib Chacha turns red/angry and shouts habib_angry directly before storming out!
           const habibFuriousLine =
             'এই মিয়া, মুরুব্বির সাথে এই ব্যবহার করলা?! যাও, আর জীবনেও এই দোকানে আসমু না!';
           char.phase = 'reacting';
@@ -1823,7 +1980,7 @@ export default function App() {
 
           soundEngine.playVoiceFile('habib_angry', {
             volume: 0.85,
-            pauseMs: 300,
+            pauseMs: 400,
             fallbackText: habibFuriousLine,
             role: 'elderly',
             prosody: enc.failVoice,
@@ -1849,7 +2006,6 @@ export default function App() {
 
         const angryCustomerLine =
           'আরে কী আজব দোকানদার রে বাবা! নগদ টেকা দিয়া চা খাইতে আইলাম, আর তাড়ায়া দিলো?! আর কোনোদিন আসমু না!';
-        // Two-step reaction: mama_wrong_good -> wait onended + 300ms -> good_customer_angry
         char.phase = 'reacting';
         char.reactionTimer = REACTION_HOLD_SEC;
         char.scaredRun = false;
@@ -1862,49 +2018,52 @@ export default function App() {
         w.mamaShoutText = wrongMamaLine;
         w.mamaShoutTimer = 8.0;
 
-        soundEngine.speakDialogue(
-          wrongMamaLine,
-          undefined,
-          () => {
-            if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
-            char.expression = 'angry';
-            char.speechBn = angryCustomerLine;
-            char.bubbleVisible = true;
-            char.talkingTimer = 0;
-
-            soundEngine.speakDialogue(
-              char.speechBn,
-              () => {
-                if (w.character === char && gameStateRef.current === 'PLAYING') {
-                  char.bubbleVisible = true;
-                  char.talkingTimer = 10;
-                }
+        soundEngine.speakSequence(
+          [
+            {
+              text: wrongMamaLine,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                w.mamaMood = 'angry';
+                w.mamaShoutText = wrongMamaLine;
+                w.mamaShoutTimer = 8.0;
+                char.talkingTimer = 0;
               },
-              () => {
+              options: {
+                role: 'mama_angry',
+                voiceBaseName: 'mama_wrong_good',
+                voiceVolume: 0.85,
+                prosody: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
+                pauseMs: 400,
+              },
+            },
+            {
+              text: angryCustomerLine,
+              onStart: () => {
+                if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+                char.expression = 'angry';
+                char.speechBn = angryCustomerLine;
+                char.bubbleVisible = true;
+                char.talkingTimer = 10;
+              },
+              onAudioEnd: () => {
                 if (w.character === char) {
-                  w.reactionAudioDone = true;
+                  char.talkingTimer = 0;
                 }
               },
-              {
+              options: {
                 role: getVoiceRole(enc),
                 voiceBaseName: 'good_customer_angry',
                 voiceVolume: 0.85,
                 prosody: enc.failVoice,
-                pauseMs: 300,
-                onAudioEnd: () => {
-                  if (w.character === char) {
-                    char.talkingTimer = 0;
-                  }
-                },
-              }
-            );
-          },
-          {
-            role: 'mama_angry',
-            voiceBaseName: 'mama_wrong_good',
-            voiceVolume: 0.85,
-            prosody: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
-            pauseMs: 300,
+                pauseMs: 400,
+              },
+            },
+          ],
+          () => {
+            if (w.character === char) {
+              w.reactionAudioDone = true;
+            }
           }
         );
         return;
@@ -1924,6 +2083,7 @@ export default function App() {
       );
     },
     [
+      addFloatingText,
       awardSuccess,
       loseLifeAndPenalize,
       recordLesson,
@@ -1941,23 +2101,91 @@ export default function App() {
       return;
     }
 
+    const enc = char.encounter;
     const { counterTopY } = getPortraitSceneMetrics(w.width, w.height);
     soundEngine.stopSpeech();
     setActiveButtons(null);
     setIsChadabazStage(false);
-    char.speechBn = 'সময় শ্যাষ, আমি গেলাম!';
-    char.bubbleVisible = true;
-    char.talkingTimer = 0;
     char.expression = 'angry';
     char.phase = 'reacting';
     char.reactionTimer = REACTION_HOLD_SEC;
     char.scaredRun = true;
 
-    loseLifeAndPenalize(15, 'সময় শ্যাষ! ৫.৫ সেকেন্ড পার!', char.x, counterTopY);
+    loseLifeAndPenalize(
+      15,
+      `সময় শ্যাষ! (${decisionTimeMaxRef.current.toFixed(1)} সেকেন্ড পার!)`,
+      char.x,
+      counterTopY
+    );
+    recordLesson(enc.moralLessonBn);
 
+    if (enc.failCustomerVoiceBaseName && enc.failMamaVoiceBaseName && enc.id !== 'neta_chadabaz_new') {
+      const customerTimeoutLine = enc.failReactionBn || 'সময় শ্যাষ, আমি গেলাম!';
+      const mamaRegret = enc.mamaFailShoutBn || 'সময় শ্যাষ! কাস্টমার চইলা গেল!';
+      char.speechBn = customerTimeoutLine;
+      char.bubbleVisible = true;
+      char.talkingTimer = 0;
+      w.mamaMood = 'angry';
+      w.mamaShoutText = null;
+      w.mamaShoutTimer = 0;
+      w.reactionAudioDone = false;
+
+      soundEngine.speakSequence(
+        [
+          {
+            text: customerTimeoutLine,
+            onStart: () => {
+              if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+              char.speechBn = customerTimeoutLine;
+              char.bubbleVisible = true;
+              char.talkingTimer = 16;
+            },
+            onAudioEnd: () => {
+              if (w.character === char) {
+                char.talkingTimer = 0;
+              }
+            },
+            options: {
+              role: getVoiceRole(enc),
+              voiceBaseName: enc.failCustomerVoiceBaseName,
+              voiceVolume: 0.85,
+              prosody: enc.failVoice,
+              pauseMs: 400,
+            },
+          },
+          {
+            text: mamaRegret,
+            onStart: () => {
+              if (w.character !== char || gameStateRef.current !== 'PLAYING') return;
+              char.talkingTimer = 0;
+              w.mamaMood = 'angry';
+              w.mamaShoutText = mamaRegret;
+              w.mamaShoutTimer = 8.0;
+            },
+            options: {
+              role: 'mama_angry',
+              voiceBaseName: enc.failMamaVoiceBaseName,
+              voiceVolume: 0.85,
+              prosody: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
+              pauseMs: 400,
+            },
+          },
+        ],
+        () => {
+          if (w.character === char) {
+            w.reactionAudioDone = true;
+          }
+        }
+      );
+      return;
+    }
+
+    char.speechBn = 'সময় শ্যাষ, আমি গেলাম!';
+    char.bubbleVisible = true;
+    char.talkingTimer = 0;
     w.mamaMood = 'angry';
     w.mamaShoutText = 'সময় শ্যাষ!';
-    w.mamaShoutTimer = 1.25;
+    w.mamaShoutTimer = 1.6;
     w.reactionAudioDone = false;
 
     soundEngine.speakDialogue(
@@ -1971,10 +2199,10 @@ export default function App() {
       {
         role: 'mama_angry',
         prosody: { rate: '-2%', pitch: '-22%', rateNum: 0.98, pitchNum: 0.78, volume: 0.85 },
-        pauseMs: 300,
+        pauseMs: 400,
       }
     );
-  }, [loseLifeAndPenalize]);
+  }, [loseLifeAndPenalize, recordLesson]);
 
   // Canvas resize + high-DPI scaling (scoped to centered portrait frame)
   useEffect(() => {
@@ -1990,9 +2218,6 @@ export default function App() {
       canvas.height = Math.round(height * dpr);
       worldRef.current.width = width;
       worldRef.current.height = height;
-      if (worldRef.current.isRaining && worldRef.current.rainDrops.length === 0) {
-        worldRef.current.rainDrops = createRainDrops(width, height, 100);
-      }
       if (worldRef.current.character && worldRef.current.character.phase === 'interacting') {
         worldRef.current.character.x = width / 2;
         worldRef.current.character.targetX = width / 2;
@@ -2030,29 +2255,6 @@ export default function App() {
 
       if (activeSim) {
         w.timeSec += dt;
-
-        // Monsoon Rain Animation
-        if (w.isRaining) {
-          if (w.lightningFlash > 0) {
-            w.lightningFlash = Math.max(0, w.lightningFlash - dt * 1.4);
-          }
-          w.lightningCooldown -= dt;
-          if (w.lightningCooldown <= 0) {
-            w.lightningCooldown = 6 + Math.random() * 8;
-            w.lightningFlash = 0.24;
-          }
-          for (const drop of w.rainDrops) {
-            drop.y += drop.speed * dt;
-            drop.x -= drop.speed * 0.24 * dt;
-            if (drop.y > w.height + 20) {
-              drop.y = -20;
-              drop.x = Math.random() * (w.width + 140);
-            }
-            if (drop.x < -40) {
-              drop.x = w.width + 60;
-            }
-          }
-        }
 
         // Traffic
         const sceneMetrics = getPortraitSceneMetrics(w.width, w.height);
@@ -2183,12 +2385,20 @@ export default function App() {
               char.x = char.targetX;
               char.phase = 'interacting';
               char.bubbleVisible = true;
-              resetDecisionTimer(encounterIdxRef.current, DECISION_TIMER_SEC);
-              setActiveButtons(shuffleButtonPair(char.encounter.stage1Buttons));
+              const points = totalTakaRef.current + respectPointsRef.current;
+              resetDecisionTimer(
+                encounterIdxRef.current,
+                getDecisionTimeLimit(points, char.encounter)
+              );
+              setActiveButtons(
+                char.encounter.fixedButtonOrder
+                  ? char.encounter.stage1Buttons
+                  : shuffleButtonPair(char.encounter.stage1Buttons)
+              );
               setIsChadabazStage(char.encounter.category === 'chadabaz');
             }
           } else if (char.phase === 'interacting') {
-            // Do NOT start the 5.5s decision countdown timer until the final speech chunk finishes!
+            // Do NOT start the decision countdown timer until the active speech completes!
             if (activeButtonsRef.current && !isSpeakingRef.current) {
               decisionTimeLeftRef.current = Math.max(0, decisionTimeLeftRef.current - dt);
               const ratio =
@@ -2202,7 +2412,7 @@ export default function App() {
               if (Math.abs(roundedTenths - lastTimerDisplayedRef.current) >= 0.1) {
                 lastTimerDisplayedRef.current = roundedTenths;
                 setTimerDisplaySec(roundedTenths);
-                setTimerUrgent(roundedTenths <= 1.8);
+                setTimerUrgent(roundedTenths <= 1.6);
               }
               if (decisionTimeLeftRef.current <= 0) {
                 handleDecisionTimeout();
@@ -2213,7 +2423,7 @@ export default function App() {
             if (seq.active && seq.charRef === char) {
               seq.stepElapsed += dt;
               if (seq.step === 1) {
-                // Step 1 -> Step 2 after >= 1.5s AND Mama's slap voice finishes (onended + 350ms)
+                // Step 1 -> Step 2 after >= 1.5s AND Mama's slap voice finishes (onended + 400ms)
                 if (seq.stepElapsed >= 1.5 && (seq.stepAudioDone || seq.stepElapsed >= 12.0)) {
                   seq.step = 2;
                   seq.stepElapsed = 0;
@@ -2252,7 +2462,7 @@ export default function App() {
                         pitchNum: 0.88,
                         volume: 0.75,
                       },
-                      pauseMs: 300,
+                      pauseMs: 400,
                     }
                   );
                 }
@@ -2293,7 +2503,7 @@ export default function App() {
                       voiceBaseName: 'chadabaz_cry',
                       voiceVolume: 0.85,
                       prosody: char.encounter.successVoice || { rate: '-10%', pitch: '+5Hz' },
-                      pauseMs: 300,
+                      pauseMs: 400,
                       onAudioEnd: () => {
                         if (w.character === char) {
                           char.talkingTimer = 0;
@@ -2438,9 +2648,6 @@ export default function App() {
             coins: w.coins,
             floatingTexts: w.floatingTexts,
             traffic: w.traffic,
-            isRaining: w.isRaining,
-            rainDrops: w.rainDrops,
-            lightningFlash: w.lightningFlash,
           });
           ctx.restore();
         }
@@ -2507,7 +2714,7 @@ export default function App() {
         voiceBaseName,
         voiceVolume: 0.85,
         prosody,
-        pauseMs: 300,
+        pauseMs: 400,
         onAudioEnd: () => {
           if (worldRef.current.character === char) {
             char.talkingTimer = 0;
@@ -2592,18 +2799,11 @@ export default function App() {
   const returnToMenu = () => {
     persistCurrentRun();
     soundEngine.stopSpeech();
-    soundEngine.setRainAmbience(false);
     soundEngine.setStreetAmbience(false);
     worldRef.current.character = null;
     worldRef.current.policeOfficer.active = false;
     worldRef.current.chadabazSeq.active = false;
     worldRef.current.chadabazSeq.charRef = null;
-    worldRef.current.isRaining = false;
-    worldRef.current.isMidnightBonus = false;
-    midnightRoundsLeftRef.current = 0;
-    nextMidnightInRef.current = 7;
-    setIsRaining(false);
-    setIsMidnightBonus(false);
     setActiveButtons(null);
     setIsChadabazStage(false);
     setGameState('TITLE_MENU');
@@ -2712,7 +2912,7 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Reputation Hearts / Tea Cup Lives */}
+              {/* Reputation Hearts Lives */}
               <div
                 className="flex items-center gap-0.5 text-sm tracking-tight shrink-0"
                 aria-label={`Lives remaining: ${lives} of ${MAX_LIVES}`}
@@ -2722,7 +2922,7 @@ export default function App() {
                     key={idx}
                     className={idx < lives ? 'opacity-100 scale-100 transition-transform' : 'opacity-85'}
                   >
-                    {idx < lives ? '☕' : '💔'}
+                    {idx < lives ? '❤️' : '💔'}
                   </span>
                 ))}
               </div>
@@ -2740,26 +2940,6 @@ export default function App() {
                   <span className="font-mono tabular-nums">{combo}x</span>
                 </span>
               )}
-
-              {/* Active Bonus Badges */}
-              {isRaining && (
-                <span
-                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-sky-300 shrink-0"
-                  title="২x বৃষ্টি বোনাস"
-                >
-                  <CloudRain className="w-3.5 h-3.5" />
-                  <span className="hidden min-[420px]:inline">২x</span>
-                </span>
-              )}
-              {isMidnightBonus && (
-                <span
-                  className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-300 shrink-0"
-                  title="২x মিডনাইট বোনাস"
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span className="hidden min-[420px]:inline">২x</span>
-                </span>
-              )}
             </div>
 
             {/* Right: Live Timer + Cash + Mute + Pause */}
@@ -2767,7 +2947,7 @@ export default function App() {
               {activeButtons && (
                 <div
                   className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-mono tabular-nums font-bold text-[11px] border ${
-                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                       ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
                       : timerUrgent
                       ? 'bg-red-500/25 border-red-400/70 text-red-200'
@@ -2776,7 +2956,7 @@ export default function App() {
                 >
                   <Timer className="w-3 h-3" />
                   <span>
-                    {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    {isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                       ? '...'
                       : `${timerDisplaySec.toFixed(1)}`}
                   </span>
@@ -2850,7 +3030,7 @@ export default function App() {
               <div className="flex items-center gap-1 shrink-0 text-xs font-mono tabular-nums font-bold">
                 <Timer
                   className={`w-3.5 h-3.5 ${
-                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                       ? 'text-amber-300'
                       : timerUrgent
                       ? 'text-red-400'
@@ -2859,14 +3039,14 @@ export default function App() {
                 />
                 <span
                   className={
-                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                       ? 'text-amber-200'
                       : timerUrgent
                       ? 'text-red-400'
                       : 'text-zinc-100'
                   }
                 >
-                  {isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                  {isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                     ? 'শুনো...'
                     : `${timerDisplaySec.toFixed(1)}s`}
                 </span>
@@ -2876,7 +3056,7 @@ export default function App() {
                 <div
                   ref={timerBarRef}
                   className={`h-full origin-left transition-colors duration-150 ${
-                    isSpeaking && timerDisplaySec >= DECISION_TIMER_SEC - 0.05
+                    isSpeaking && timerDisplaySec >= timerMaxSec - 0.05
                       ? 'bg-amber-400/70'
                       : timerUrgent
                       ? 'bg-red-500'
@@ -2985,13 +3165,13 @@ export default function App() {
               <div className="p-4 sm:p-5 text-center space-y-3">
                 <div>
                   <p className="text-[11px] font-bold text-red-700 mb-0.5">
-                    ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ☕☕☕
+                    ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ❤️❤️❤️
                   </p>
                   <h1 className="font-display text-2xl font-bold text-[#1F1915] leading-tight">
                     মামার টং দোকান
                   </h1>
                   <p className="text-xs text-amber-900/80 font-semibold mt-1">
-                    চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, বৃষ্টিতে ২x কামাও আর চাঁদাবাজকে থাপ্পড় দাও!
+                    চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, ভাইরাল ব্লগার-ট্যুরিস্ট সামলাও আর চাঁদাবাজকে কড়া জবাব দাও!
                   </p>
                 </div>
 

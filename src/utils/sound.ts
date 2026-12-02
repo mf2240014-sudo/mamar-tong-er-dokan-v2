@@ -72,10 +72,16 @@ export interface PlayVoiceFileOptions {
   onFinish?: () => void;
 }
 
+export interface DialogueSequenceStep {
+  text: string;
+  onStart?: () => void;
+  onAudioEnd?: () => void;
+  options?: SpeakDialogueOptions;
+}
+
 const DIALOGUE_VOLUME = 0.65;
 const STUDIO_VOICE_VOLUME = 0.85;
-const STUDIO_POST_PAUSE_MS = 300;
-const RAIN_LOOP_VOLUME = 0.25;
+const STUDIO_POST_PAUSE_MS = 400;
 const FADE_DURATION_MS = 50;
 
 interface ResolvedProsody {
@@ -109,6 +115,7 @@ class ArcadeSoundEngine {
   // Strict Sequential Audio Lock state
   private currentAudio: HTMLAudioElement | null = null;
   private currentAudioCleanup: (() => void) | null = null;
+  private sfxAudio: HTMLAudioElement | null = null;
   private pendingTimers: Set<ReturnType<typeof globalThis.setTimeout>> = new Set();
   private speechEpoch: number = 0;
   private speaking: boolean = false;
@@ -120,11 +127,7 @@ class ArcadeSoundEngine {
   private proxyUnavailable: boolean = false;
   private unlocked: boolean = false;
 
-  // Ambient Soundscapes (Soft Dhaka Street + Soothing Monsoon Rain)
-  private rainSource: AudioBufferSourceNode | null = null;
-  private rainGain: GainNode | null = null;
-  private rainAudio: HTMLAudioElement | null = null;
-  private rainActive: boolean = false;
+  // Ambient Soundscape (Soft Dhaka Street)
   private streetActive: boolean = false;
   private streetBellTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private streetHumSource: AudioBufferSourceNode | null = null;
@@ -228,7 +231,6 @@ class ArcadeSoundEngine {
       this.stopAllAmbienceNodes();
     } else {
       if (this.streetActive) this.startStreetAmbienceNodes();
-      if (this.rainActive) this.startRainAmbienceNodes();
     }
   }
 
@@ -298,6 +300,16 @@ class ArcadeSoundEngine {
       this.currentAudio = null;
     }
 
+    if (this.sfxAudio) {
+      try {
+        this.sfxAudio.pause();
+        this.sfxAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.sfxAudio = null;
+    }
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -313,6 +325,36 @@ class ArcadeSoundEngine {
     if (this.muted || typeof window === 'undefined') return false;
     const entry = this.customSlots[slotId];
     if (!entry?.dataUrl) return false;
+    const isSfxSlot =
+      slotId === 'tea_pour' ||
+      slotId === 'oil_sizzle' ||
+      slotId === 'coin_clink' ||
+      slotId === 'slap' ||
+      slotId === 'police_siren';
+    if (isSfxSlot) {
+      try {
+        if (this.sfxAudio) {
+          this.sfxAudio.pause();
+          this.sfxAudio.currentTime = 0;
+        }
+        const audio = new Audio(entry.dataUrl);
+        audio.volume = 0.72;
+        this.sfxAudio = audio;
+        audio.onended = () => {
+          if (this.sfxAudio === audio) this.sfxAudio = null;
+          onEnded?.();
+        };
+        audio.onerror = () => {
+          if (this.sfxAudio === audio) this.sfxAudio = null;
+          onEnded?.();
+        };
+        void audio.play().catch(() => onEnded?.());
+      } catch {
+        onEnded?.();
+      }
+      return true;
+    }
+
     this.stopSpeech();
     const myEpoch = this.speechEpoch;
     this.setSpeaking(true);
@@ -751,7 +793,7 @@ class ArcadeSoundEngine {
 
   /**
    * Resolves & plays a studio voice file by baseName (trying `/voices/${baseName}.mp3.mp3` then `.mp3` at volume 0.85).
-   * Waits for `onended` + 300ms pause before calling `onFinish`. Falls back cleanly if missing.
+   * Waits for `onended` + 400ms pause before calling `onFinish`. Falls back cleanly if missing.
    */
   public playVoiceFile(baseName: string, options?: PlayVoiceFileOptions) {
     this.speakDialogue(options?.fallbackText || '', options?.onStart, options?.onFinish, {
@@ -766,10 +808,60 @@ class ArcadeSoundEngine {
   }
 
   /**
+   * Strict Sequential Dialogue Queue (Zero Overlap):
+   * Plays each voice/dialogue step one after another; waits for `onended` + 400ms silence
+   * before starting the next step. Clicking any button or spawning a new character
+   * calls `stopSpeech()`, immediately pausing/resetting active audio and cancelling queued steps.
+   */
+  public speakSequence(steps: DialogueSequenceStep[], onSequenceDone?: () => void) {
+    this.unlockAudio();
+    this.stopSpeech();
+
+    const validSteps = steps.filter(
+      (s) => s.text.trim().length > 0 || Boolean(s.options?.voiceBaseName || s.options?.voiceFile)
+    );
+    if (validSteps.length === 0) {
+      onSequenceDone?.();
+      return;
+    }
+
+    const myEpoch = this.speechEpoch;
+    this.setSpeaking(true);
+
+    const runStep = (idx: number) => {
+      if (myEpoch !== this.speechEpoch) return;
+      if (idx >= validSteps.length) {
+        this.setSpeaking(false);
+        onSequenceDone?.();
+        return;
+      }
+      const step = validSteps[idx];
+      const hasNext = idx + 1 < validSteps.length;
+      const stepOptions: SpeakDialogueOptions = {
+        ...step.options,
+        pauseMs: step.options?.pauseMs ?? (hasNext ? STUDIO_POST_PAUSE_MS : STUDIO_POST_PAUSE_MS),
+        onAudioEnd: step.onAudioEnd ?? step.options?.onAudioEnd,
+      };
+      this.runSpeechStep(
+        step.text,
+        myEpoch,
+        step.onStart,
+        () => {
+          if (myEpoch !== this.speechEpoch) return;
+          runStep(idx + 1);
+        },
+        stepOptions
+      );
+    };
+
+    runStep(0);
+  }
+
+  /**
    * Strict Sequential Audio Lock + Sentence Chunking:
    * - Plays studio MP3 files (`/voices/*.mp3.mp3` or `/voices/*.mp3`) first at volume 0.85.
    * - Falls back to Bengali TTS (splitting > 74 chars at punctuation marks) if unmapped or missing.
-   * - Fires `onFinish()` ONLY after `onended` + 300ms pause so voice acting is never cut off.
+   * - Fires `onFinish()` ONLY after `onended` + 400ms pause so voice acting is never cut off.
    */
   public speakDialogue(
     text: string,
@@ -780,14 +872,35 @@ class ArcadeSoundEngine {
     this.unlockAudio();
     this.stopSpeech();
 
+    const myEpoch = this.speechEpoch;
+    this.setSpeaking(true);
+    this.runSpeechStep(
+      text,
+      myEpoch,
+      onStart,
+      () => {
+        if (myEpoch !== this.speechEpoch) return;
+        this.setSpeaking(false);
+        onFinish?.();
+      },
+      options
+    );
+  }
+
+  private runSpeechStep(
+    text: string,
+    myEpoch: number,
+    onStart?: () => void,
+    onFinish?: () => void,
+    options?: SpeakDialogueOptions
+  ) {
     const role = options?.role || 'adult';
     const slot = options?.slot;
     const voiceBaseName = options?.voiceBaseName;
     const voiceFile = options?.voiceFile;
     const voiceVolume = options?.voiceVolume ?? STUDIO_VOICE_VOLUME;
     const prosody = options?.prosody;
-    const pauseMs = options?.pauseMs ?? (voiceBaseName || voiceFile ? STUDIO_POST_PAUSE_MS : 120);
-    const myEpoch = this.speechEpoch;
+    const pauseMs = options?.pauseMs ?? STUDIO_POST_PAUSE_MS;
 
     let started = false;
     let finished = false;
@@ -813,7 +926,6 @@ class ArcadeSoundEngine {
 
       const complete = () => {
         if (myEpoch !== this.speechEpoch) return;
-        this.setSpeaking(false);
         onFinish?.();
       };
 
@@ -831,8 +943,6 @@ class ArcadeSoundEngine {
       fireFinish(0);
       return;
     }
-
-    this.setSpeaking(true);
 
     // Muted mode: show bubble immediately and complete cleanly after reading/event delay
     if (this.muted || typeof window === 'undefined') {
@@ -1710,15 +1820,6 @@ class ArcadeSoundEngine {
     this.startStreetAmbienceNodes();
   }
 
-  public setRainAmbience(active: boolean) {
-    this.rainActive = active;
-    if (!active || this.muted) {
-      this.stopRainAmbienceNodes();
-      return;
-    }
-    this.startRainAmbienceNodes();
-  }
-
   private createLoopingPinkNoise(ctx: AudioContext): AudioBuffer {
     const len = ctx.sampleRate * 2;
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -1800,128 +1901,8 @@ class ArcadeSoundEngine {
     }
   }
 
-  private startSynthRainNodes() {
-    const ctx = this.getContext();
-    if (!ctx || this.rainSource || !this.rainActive || this.muted) return;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.createLoopingPinkNoise(ctx);
-    src.loop = true;
-
-    const band = ctx.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.setValueAtTime(1150, ctx.currentTime);
-    band.Q.value = 0.55;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.085, ctx.currentTime + 0.9);
-
-    src.connect(band);
-    band.connect(gain);
-    gain.connect(this.getOutputNode(ctx));
-    src.start(ctx.currentTime);
-
-    this.rainSource = src;
-    this.rainGain = gain;
-  }
-
-  private startRainAmbienceNodes() {
-    if (this.muted || !this.rainActive || typeof window === 'undefined') return;
-    if (this.rainAudio || this.rainSource) return;
-
-    const cachedRainUrl = this.resolvedVoiceUrlCache.get('rain_loop');
-    if (cachedRainUrl === null) {
-      this.startSynthRainNodes();
-      return;
-    }
-
-    const candidates = cachedRainUrl
-      ? [cachedRainUrl]
-      : [
-          '/voices/rain_loop.mp3.mp3',
-          '/voices/rain_loop.mp3',
-          '/voices/rain_loop.mp3.wav',
-          '/voices/rain_loop.wav',
-        ];
-
-    const tryRainAt = (idx: number) => {
-      if (!this.rainActive || this.muted) return;
-      if (idx >= candidates.length) {
-        this.resolvedVoiceUrlCache.set('rain_loop', null);
-        this.startSynthRainNodes();
-        return;
-      }
-      const url = candidates[idx];
-      try {
-        const audio = new Audio(url);
-        audio.loop = true;
-        audio.volume = RAIN_LOOP_VOLUME;
-        this.rainAudio = audio;
-
-        let settled = false;
-        audio.onplaying = () => {
-          settled = true;
-          this.resolvedVoiceUrlCache.set('rain_loop', url);
-        };
-        audio.onerror = () => {
-          if (settled) return;
-          settled = true;
-          if (this.rainAudio === audio) this.rainAudio = null;
-          tryRainAt(idx + 1);
-        };
-        const p = audio.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            if (settled) return;
-            settled = true;
-            if (this.rainAudio === audio) this.rainAudio = null;
-            tryRainAt(idx + 1);
-          });
-        }
-      } catch {
-        this.rainAudio = null;
-        tryRainAt(idx + 1);
-      }
-    };
-
-    tryRainAt(0);
-  }
-
-  private stopRainAmbienceNodes() {
-    if (this.rainAudio) {
-      try {
-        this.rainAudio.onplaying = null;
-        this.rainAudio.onerror = null;
-        this.rainAudio.pause();
-        this.rainAudio.currentTime = 0;
-      } catch {
-        // ignore
-      }
-      this.rainAudio = null;
-    }
-    if (this.rainSource) {
-      try {
-        this.rainSource.stop();
-        this.rainSource.disconnect();
-      } catch {
-        // ignore
-      }
-      this.rainSource = null;
-    }
-    if (this.rainGain) {
-      try {
-        this.rainGain.disconnect();
-      } catch {
-        // ignore
-      }
-      this.rainGain = null;
-    }
-  }
-
   private stopAllAmbienceNodes() {
     this.stopStreetAmbienceNodes();
-    this.stopRainAmbienceNodes();
   }
 }
 

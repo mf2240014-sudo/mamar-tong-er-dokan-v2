@@ -27,11 +27,12 @@ export function getNextRank(respectPoints: number): RankDef | null {
 }
 
 export const ENCOUNTERS_POOL: EncounterDef[] = [
-  // Customer #1 — Hungry Student
+  // Customer #1 — Hungry Student (Starter)
   {
     id: 'good_student_singara',
     category: 'good_customer',
     personaType: 'school_kid',
+    isStarter: true,
     nameBn: 'রাফি',
     roleLabelBn: 'ক্ষুধার্ত ছাত্র',
     initialExpression: 'neutral',
@@ -52,11 +53,12 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     ],
   },
 
-  // Customer #3 — Office Brother ("তানভীর ভাই · অফিস ফেরত ভাই")
+  // Customer #2 — Office Brother (Starter)
   {
     id: 'good_office_cha',
     category: 'good_customer',
     personaType: 'office_worker',
+    isStarter: true,
     nameBn: 'তানভীর ভাই',
     roleLabelBn: 'অফিস ফেরত ভাই',
     initialExpression: 'sweating',
@@ -78,11 +80,12 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     ],
   },
 
-  // Customer #3 — Para Uncle ("হাবিব চাচা · মহল্লার মুরুব্বি")
+  // Customer #3 — Para Uncle (Starter)
   {
     id: 'good_para_uncle',
     category: 'good_customer',
     personaType: 'para_uncle',
+    isStarter: true,
     nameBn: 'হাবিব চাচা',
     roleLabelBn: 'মহল্লার মুরুব্বি',
     initialExpression: 'neutral',
@@ -101,62 +104,6 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     stage1Buttons: [
       { id: 'serve_good', label: 'চা / সিঙ্গারা দাও ✅' },
       { id: 'refuse_good', label: 'পরে আয় ❌' },
-    ],
-  },
-
-  // Rain Customer #1 — Monsoon Tea + Singara
-  {
-    id: 'rain_customer_1',
-    category: 'rain_customer',
-    personaType: 'rain_customer',
-    nameBn: 'সাকিব ভাই',
-    roleLabelBn: 'বৃষ্টিভেজা খদ্দের (২x)',
-    initialExpression: 'sweating',
-    initialSpeechBn:
-      'উফফ মামা! এই ঝুম বৃষ্টিতে এক কাপ আদা-লেবুর রং চা আর গরম সিঙ্গারা না হইলে তো জমবোই না!',
-    initialVoice: { rate: '-6%', pitch: '+2%', rateNum: 0.94, pitchNum: 1.02, volume: 0.65 },
-    mamaCheerfulBn: 'আরে আয় আয় ভাই, বইসা পড়! কড়া কইরা দুধ চা বানাইতাছি!',
-    mamaCheerfulVoice: { rate: '-8%', pitch: '-5%', rateNum: 0.92, pitchNum: 0.95, volume: 0.6 },
-    successReactionBn: 'আহহ মামা! পুরাই আগুন, জানটা জুড়ায়া গেল রে!',
-    successVoice: { rate: '-6%', pitch: '+2%', rateNum: 0.94, pitchNum: 1.02, volume: 0.65 },
-    failReactionBn:
-      'আরে কী আজব দোকানদার রে বাবা! নগদ টেকা দিয়া চা খাইতে আইলাম, আর তাড়ায়া দিলো?! আর কোনোদিন আসমু না!',
-    failVoice: { rate: '-6%', pitch: '+2%', rateNum: 0.94, pitchNum: 1.02, volume: 0.65 },
-    rewardTaka: 40,
-    rewardRespect: 45,
-    bonusTitleBn: '🌧️ ঝুম বৃষ্টি ২x ডাবল বোনাস!',
-    moralLessonBn: 'বৃষ্টির দিনে গরম আদা-লেবুর রং চা ও সিঙ্গারার চাহিদা দ্বিগুণ—সুযোগ বুঝে ভালো সেবা দেও!',
-    stage1Buttons: [
-      { id: 'serve_good', label: 'রং চা ও সিঙ্গারা দাও ☕' },
-      { id: 'refuse_good', label: 'দোকান বন্ধ ❌' },
-    ],
-  },
-
-  // Rain Customer #2 — Monsoon Customer
-  {
-    id: 'rain_customer_2',
-    category: 'rain_customer',
-    personaType: 'rain_customer',
-    nameBn: 'জসিম ভাই',
-    roleLabelBn: 'বৃষ্টিভেজা পথিক (২x)',
-    initialExpression: 'sweating',
-    initialSpeechBn:
-      'উফফ মামা! এই ঝুম বৃষ্টিতে এক কাপ আদা-লেবুর রং চা আর গরম সিঙ্গারা না হইলে তো জমবোই না!',
-    initialVoice: { rate: '-8%', pitch: '-4%', rateNum: 0.92, pitchNum: 0.96, volume: 0.65 },
-    mamaCheerfulBn: 'আরে আয় আয় ভাই, বইসা পড়! কড়া কইরা দুধ চা বানাইতাছি!',
-    mamaCheerfulVoice: { rate: '-8%', pitch: '-5%', rateNum: 0.92, pitchNum: 0.95, volume: 0.6 },
-    successReactionBn: 'আহহ মামা! পুরাই আগুন, জানটা জুড়ায়া গেল রে!',
-    successVoice: { rate: '-8%', pitch: '-4%', rateNum: 0.92, pitchNum: 0.96, volume: 0.65 },
-    failReactionBn:
-      'আরে কী আজব দোকানদার রে বাবা! নগদ টেকা দিয়া চা খাইতে আইলাম, আর তাড়ায়া দিলো?! আর কোনোদিন আসমু না!',
-    failVoice: { rate: '-8%', pitch: '-4%', rateNum: 0.92, pitchNum: 0.96, volume: 0.65 },
-    rewardTaka: 45,
-    rewardRespect: 45,
-    bonusTitleBn: '🌧️ ঝুম বৃষ্টি ২x ডাবল বোনাস!',
-    moralLessonBn: 'দুঃসময়ে বা ঝুম বৃষ্টিতে মানুষকে গরম চা দিয়ে সাহায্য করলে দ্বিগুণ ভালোবাসা মেলে!',
-    stage1Buttons: [
-      { id: 'serve_good', label: 'আদা-চা ও সিঙ্গারা দাও ☕' },
-      { id: 'refuse_good', label: 'দোকান বন্ধ ❌' },
     ],
   },
 
@@ -195,11 +142,12 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     ],
   },
 
-  // Mischievous School Kid Asking for Cigarette ("দুষ্টু পিচ্চি সাদ · স্কুলের ছাত্র")
+  // Mischievous School Kid Asking for Cigarette (Starter)
   {
     id: 'underage_boy_cig_1',
     category: 'underage_cigarette',
     personaType: 'school_kid',
+    isStarter: true,
     nameBn: 'দুষ্টু পিচ্চি সাদ',
     roleLabelBn: 'স্কুলের ছাত্র',
     initialExpression: 'nervous',
@@ -230,11 +178,12 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     ],
   },
 
-  // Group Event — Fatra Gang / Youths
+  // Group Event — Fatra Gang / Youths (Starter)
   {
     id: 'gully_gang_baki_1',
     category: 'gully_gang',
     personaType: 'gully_gang',
+    isStarter: true,
     nameBn: 'ফাতরা পোলাপাইন গ্যাং',
     roleLabelBn: '৪ জন একসাথে',
     initialExpression: 'smug',
@@ -278,8 +227,8 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     successVoice: { rate: '-8%', pitch: '-6%', rateNum: 0.92, pitchNum: 0.94, volume: 0.65 },
     failReactionBn: 'আরে ভাই, এনআইডি দেখানোর পরও দিলা না?! আজব দোকানদার তো!',
     failVoice: { rate: '-8%', pitch: '-6%', rateNum: 0.92, pitchNum: 0.94, volume: 0.65 },
-    rewardTaka: 40,
-    rewardRespect: 35,
+    rewardTaka: 45,
+    rewardRespect: 40,
     moralLessonBn:
       'সন্দেহ হলে সবসময় বয়স ও এনআইডি কার্ড যাচাই করে তবেই ১৮+ পণ্য বিক্রি করবা।',
     stage1Buttons: [
@@ -322,36 +271,6 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
     ],
   },
 
-  // Genuine Good Food Blogger
-  {
-    id: 'good_food_blogger',
-    category: 'good_blogger',
-    personaType: 'good_blogger',
-    nameBn: 'রাফসান ফুড ব্লগার',
-    roleLabelBn: 'আসল ফুড ব্লগার 📷',
-    initialExpression: 'happy',
-    initialSpeechBn:
-      'হ্যালো গাইজ!!! আজকে চলে আসলাম এক্কেরে নাম্বার ওয়ান মামার দোকানে! মামা, তোমার স্পেশাল চা দাও তো, সাথে গরম গরম একটা সিঙ্গারা!',
-    initialVoice: { rate: '+2%', pitch: '+15%', rateNum: 1.02, pitchNum: 1.15, volume: 0.65 },
-    mamaCheerfulBn:
-      'আরে আসো আসো ভাই! আমার দোকানের স্পেশাল মালাই চা খাইয়া ভিডিও বানাও, পুরাই ভাইরাল হইয়া যাইবো!',
-    mamaCheerfulVoice: { rate: '-8%', pitch: '-5%', rateNum: 0.92, pitchNum: 0.95, volume: 0.6 },
-    successReactionBn: 'গাইজ, ১০-এ ১০! পুরাই অস্থির চা!',
-    successVoice: { rate: '+2%', pitch: '+15%', rateNum: 1.02, pitchNum: 1.15, volume: 0.65 },
-    failReactionBn:
-      'আরে কী আজব দোকানদার রে বাবা! নগদ টেকা দিয়া চা খাইতে আইলাম, আর তাড়ায়া দিলো?! আর কোনোদিন আসমু না!',
-    failVoice: { rate: '+2%', pitch: '+15%', rateNum: 1.02, pitchNum: 1.15, volume: 0.65 },
-    rewardTaka: 150,
-    rewardRespect: 80,
-    bonusTitleBn: '+৳১৫০ ভাইরাল রিভিউ বোনাস!',
-    moralLessonBn:
-      'আসল ফুড ব্লগাররা নিজে বিল দিয়া সৎভাবে ভালো দোকানের সুনাম ছড়ায়—তাদের আন্তরিক সেবা দিলে ব্যবসা জমে ওঠে!',
-    stage1Buttons: [
-      { id: 'serve_good', label: 'চা / সিঙ্গারা দাও ✅' },
-      { id: 'refuse_good', label: 'পরে আয় ❌' },
-    ],
-  },
-
   // Arrogant Freebie-Hunting YouTuber
   {
     id: 'arrogant_youtuber',
@@ -380,43 +299,239 @@ export const ENCOUNTERS_POOL: EncounterDef[] = [
       { id: 'give_baki_bad', label: 'দাও ✅' },
     ],
   },
+
+  // =========================================================================
+  // NEW PROGRESSIVE CHARACTERS (4 Distinct High-Detail Personas & Voice Packs)
+  // =========================================================================
+
+  // ক) ভাইরাল ফুড ব্লগার (Viral Food Blogger)
+  {
+    id: 'viral_food_blogger_new',
+    category: 'viral_food_blogger',
+    personaType: 'viral_food_blogger',
+    nameBn: 'রাফসান ভাইরাল ব্লগার',
+    roleLabelBn: 'ভাইরাল ফুড ব্লগার 🎙️',
+    initialExpression: 'happy',
+    initialSpeechBn:
+      'হ্যালো গাইজ! চলে আসলাম ঢাকার সবচেয়ে জনপ্রিয় মামার টং দোকানে! মামা, তাড়াতাড়ি তোমার স্পেশাল দুধ চা আর গরম সিঙ্গারা দাও তো, লাইভ রিভিউ দেই!',
+    initialVoice: { rate: '+4%', pitch: '+14%', rateNum: 1.04, pitchNum: 1.14, volume: 0.72 },
+    mamaArrivalBn:
+      'আরে ভাই ক্যামেরা অন রাখো! এক্কেরে খাঁটি মালাই দেওয়া দুধ চা আর মচমচে সিঙ্গারা বানাইতাছি, ভিডিও পুরাই ভাইরাল হইয়া যাইবো!',
+    mamaCheerfulVoice: { rate: '-6%', pitch: '-4%', rateNum: 0.94, pitchNum: 0.96, volume: 0.75 },
+    successReactionBn:
+      'ওয়াও মামা! চা আর সিঙ্গারার স্বাদ এক্কেরে ফাটাফাটি—১০-এ ১০ দিলাম, গাইজ সবাই এই দোকানে আসবা!',
+    successVoice: { rate: '+4%', pitch: '+14%', rateNum: 1.04, pitchNum: 1.14, volume: 0.72 },
+    mamaCheerfulBn:
+      'দেখলা তো ভাই! মামার হাতের জাদুই আলাদা—সবার সাথে ভিডিওটা শেয়ার কইরা দিও!',
+    failReactionBn:
+      'কী আজব ব্যবহার মামা! লাইভ দর্শকদের সামনে এমন করলা?! আমি তো নেগেটিভ রিভিউ দিলাম!',
+    failVoice: { rate: '+4%', pitch: '+10%', rateNum: 1.04, pitchNum: 1.1, volume: 0.72 },
+    mamaFailShoutBn:
+      'হায় হায়! ভাইরাল ফুড ব্লগারটারে ভুল কইরা চটায়া দিলাম রে—আজকা তো দোকানের বদনাম হইয়া যাইবো!',
+    arrivalVoiceBaseName: 'blogger_order',
+    mamaArrivalVoiceBaseName: 'mama_blogger_1',
+    successCustomerVoiceBaseName: 'blogger_happy',
+    successMamaVoiceBaseName: 'mama_blogger_2',
+    failCustomerVoiceBaseName: 'blogger_angry',
+    failMamaVoiceBaseName: 'mama_blogger_3',
+    rewardTaka: 90,
+    rewardRespect: 65,
+    bonusTitleBn: '🎙️ ২x ভাইরাল ডাবল বোনাস!',
+    moralLessonBn:
+      'ভাইরাল ফুড ব্লগারকে হাসিমুখে সেরা চা-সিঙ্গারা দিলে দোকানের সুনাম আর বোনাস দুটোই দ্বিগুণ বাড়ে!',
+    stage1Buttons: [
+      { id: 'serve_good', label: 'স্পেশাল চা ও সিঙ্গারা দাও ☕' },
+      { id: 'refuse_good', label: 'সময় নাই, পরে আয় ❌' },
+    ],
+  },
+
+  // খ) চাঁদাবাজ পলিটিক্যাল নেতা (Political Neta Chadabaz — Fixed Left/Right Buttons)
+  {
+    id: 'neta_chadabaz_new',
+    category: 'neta_chadabaz',
+    personaType: 'neta_chadabaz',
+    fixedButtonOrder: true,
+    nameBn: 'কাউন্সিলর বাদশা ভাই',
+    roleLabelBn: 'চাঁদাবাজ পলিটিক্যাল নেতা 🕶️',
+    initialExpression: 'evil_smirk',
+    initialSpeechBn:
+      'অ্যাই চা-ওয়ালা! এলাকায় ব্যবসা করস, আমাদের চিনস না?! জলদি দুই কাপ চা দে আর ৫০০ টাকা চাঁদা বাইর কর!',
+    initialVoice: { rate: '-10%', pitch: '-20%', rateNum: 0.9, pitchNum: 0.8, volume: 0.78 },
+    mamaActionShoutBn:
+      'আচ্ছা নেতা ভাই, ঝামেলা কইরেন না—এই নেন গরম চা আর চাঁদার টাকাটা ধরেন!',
+    mamaShoutVoice: { rate: '-6%', pitch: '-8%', rateNum: 0.94, pitchNum: 0.92, volume: 0.75 },
+    mamaCheerfulBn:
+      'অ্যাই নেতাগিরি অন্য জায়গায় গিয়া দেখান! সৎ ব্যবসা করি, এক টাকাও চাঁদা দিমু না—এখান থেইকা ফুটেন!',
+    mamaCheerfulVoice: { rate: '-2%', pitch: '-18%', rateNum: 0.98, pitchNum: 0.82, volume: 0.85 },
+    successReactionBn:
+      'অ্যাঁ?! এত বড় গলা?! আচ্ছা আজকে যাইতাছি, পরে দেইখা নিমু!',
+    successVoice: { rate: '-4%', pitch: '+6%', rateNum: 0.96, pitchNum: 1.06, volume: 0.72 },
+    failReactionBn:
+      'হুম! এই তো বুদ্ধিমানের মতো কাজ করলি—ঠিকমতো ব্যবসা কর!',
+    failVoice: { rate: '-10%', pitch: '-18%', rateNum: 0.9, pitchNum: 0.82, volume: 0.75 },
+    arrivalVoiceBaseName: 'neta_threat',
+    successMamaVoiceBaseName: 'mama_neta_brave',
+    successCustomerVoiceBaseName: 'neta_scared',
+    failMamaVoiceBaseName: 'mama_neta_give',
+    failCustomerVoiceBaseName: 'neta_happy',
+    rewardTaka: 160,
+    rewardRespect: 140,
+    bonusTitleBn: '🔥 +৳১৬০ নেতা-তাড়ানো মেগা বোনাস!',
+    moralLessonBn:
+      'ক্ষমতার দাপট দেখানো চাঁদাবাজ নেতাকে ভয় না পেয়ে কড়া জবাব দিলে সৎ ব্যবসায়ীর সম্মান আকাশচুম্বী হয়!',
+    stage1Buttons: [
+      { id: 'pay_neta_chadabaz', label: 'চা ও চাঁদা দিয়ে দাও' },
+      { id: 'brave_reject_neta', label: 'কড়া জবাব দিয়ে তাড়িয়ে দাও' },
+    ],
+  },
+
+  // গ) তাড়াহুড়োয় থাকা কর্পোরেট অফিস বস্ (Corporate Office Boss — Shorter Patience Timer!)
+  {
+    id: 'corporate_boss_new',
+    category: 'corporate_boss',
+    personaType: 'corporate_boss',
+    patienceModifierSec: -1.0,
+    nameBn: 'আরিফ সাহেব',
+    roleLabelBn: 'কর্পোরেট অফিস বস্ 💼',
+    initialExpression: 'sweating',
+    initialSpeechBn:
+      'হ্যালো মামা, আমার জরুরি মিটিংয়ের আর ৫ মিনিট বাকি! একদম টাইম নাই—জলদি এক কাপ কড়া লিকার চা দাও তো!',
+    initialVoice: { rate: '+6%', pitch: '-6%', rateNum: 1.06, pitchNum: 0.94, volume: 0.72 },
+    mamaArrivalBn:
+      'জ্বি স্যার, এক সেকেন্ড! এক্কেরে ফাস্ট ক্লাস কড়া লিকার চা বানাইয়া দিতাছি!',
+    mamaCheerfulVoice: { rate: '-4%', pitch: '-4%', rateNum: 0.96, pitchNum: 0.96, volume: 0.75 },
+    successReactionBn:
+      'সুপার ফাস্ট সার্ভিস! দারুণ চা মামা—মিটিংয়ের আগে মাথাটা ক্লিয়ার হইয়া গেল!',
+    successVoice: { rate: '+4%', pitch: '-4%', rateNum: 1.04, pitchNum: 0.96, volume: 0.72 },
+    mamaCheerfulBn:
+      'থ্যাঙ্ক ইউ স্যার! সময়মতো মিটিংয়ে যান, আবার আসবেন!',
+    failReactionBn:
+      'এত দেরি করলে মানুষ চা খাইবো কেমনে?! আমার পুরা মিটিংটাই মিস হইয়া গেল!',
+    failVoice: { rate: '+5%', pitch: '-10%', rateNum: 1.05, pitchNum: 0.9, volume: 0.75 },
+    mamaFailShoutBn:
+      'আরে ইশ! ব্যস্ত অফিস বস্‌টা মেজাজ খারাপ কইরা চইলা গেল রে—আরও জলদি হাত চালান লাগতো!',
+    arrivalVoiceBaseName: 'boss_order',
+    mamaArrivalVoiceBaseName: 'mama_boss_1',
+    successCustomerVoiceBaseName: 'boss_happy',
+    successMamaVoiceBaseName: 'mama_boss_2',
+    failCustomerVoiceBaseName: 'boss_angry',
+    failMamaVoiceBaseName: 'mama_boss_3',
+    rewardTaka: 65,
+    rewardRespect: 55,
+    bonusTitleBn: '⚡ কর্পোরেট ফাস্ট সার্ভিস বোনাস!',
+    moralLessonBn:
+      'তাড়াহুড়োয় থাকা ব্যস্ত অফিস বস্‌কে চোখের পলকে দ্রুত সেবা দিতে পারলে দারুণ প্রশংসা ও বোনাস মেলে!',
+    stage1Buttons: [
+      { id: 'serve_good', label: 'জলদি কড়া চা দাও ⚡☕' },
+      { id: 'refuse_good', label: 'দেরি হইবো ❌' },
+    ],
+  },
+
+  // ঘ) বিদেশি ট্যুরিস্ট (Foreign Tourist — Extra Tip!)
+  {
+    id: 'foreign_tourist_new',
+    category: 'foreign_tourist',
+    personaType: 'foreign_tourist',
+    nameBn: 'অ্যালেক্স (ট্যুরিস্ট)',
+    roleLabelBn: 'বিদেশি মেহমান 🎒',
+    initialExpression: 'happy',
+    initialSpeechBn:
+      'হ্যালো ব্রাদার! ঢাকা ইজ সো বিউটিফুল! আই ওয়ান্ট টু ট্রাই ইউর ফেমাস মালাই চা অ্যান্ড সিঙ্গারা প্লিজ!',
+    initialVoice: { rate: '-4%', pitch: '+6%', rateNum: 0.96, pitchNum: 1.06, volume: 0.72 },
+    mamaArrivalBn:
+      'ওয়েলকাম টু বাংলাদেশ স্যার! বসো বসো, স্পেশাল মালাই চা আর গরম সিঙ্গারা দিতাছি!',
+    mamaCheerfulVoice: { rate: '-6%', pitch: '-4%', rateNum: 0.94, pitchNum: 0.96, volume: 0.75 },
+    successReactionBn:
+      'ওহ মাই গড! দিস টি ইজ আমেজিং! হিয়ার ইজ অ্যান এক্সট্রা টিপ ফর ইউ, থ্যাঙ্ক ইউ মামা!',
+    successVoice: { rate: '-2%', pitch: '+8%', rateNum: 0.98, pitchNum: 1.08, volume: 0.72 },
+    mamaCheerfulBn:
+      'থ্যাঙ্ক ইউ ভেরি মাচ স্যার! বিদেশি মেহমান খুশি মানেই আমাদের দোকানের গর্ব!',
+    failReactionBn:
+      'ওহ নো! সো ব্যাড এক্সপেরিয়েন্স... আই অ্যাম ভেরি ডিসঅ্যাপয়েন্টেড!',
+    failVoice: { rate: '-6%', pitch: '-4%', rateNum: 0.94, pitchNum: 0.96, volume: 0.72 },
+    mamaFailShoutBn:
+      'হায় হায়! বিদেশি মেহমানটারে ফিরায়া দিয়া দেশের মানসম্মান ডুবায়া দিলাম রে!',
+    arrivalVoiceBaseName: 'tourist_order',
+    mamaArrivalVoiceBaseName: 'mama_tourist_1',
+    successCustomerVoiceBaseName: 'tourist_happy',
+    successMamaVoiceBaseName: 'mama_tourist_2',
+    failCustomerVoiceBaseName: 'tourist_angry',
+    failMamaVoiceBaseName: 'mama_tourist_3',
+    rewardTaka: 120,
+    rewardRespect: 85,
+    bonusTitleBn: '💵 বিদেশি মেহমান এক্সট্রা টিপস!',
+    moralLessonBn:
+      'বিদেশি অতিথিকে আন্তরিক আতিথেয়তা আর সুস্বাদু চা-সিঙ্গারা দিলে টিপস ও দেশের সুনাম দুটোই বাড়ে!',
+    stage1Buttons: [
+      { id: 'serve_good', label: 'মালাই চা ও সিঙ্গারা দাও ☕' },
+      { id: 'refuse_good', label: 'হবে না ❌' },
+    ],
+  },
 ];
 
 export const DAILY_LESSONS = [
   '১৮ বছরের কম বয়সীদের কাছে সিগারেট বিক্রি করা আইনত দণ্ডনীয়—ছদ্মবেশে আইলেও আইডি চেক কইরা "না" বলবা।',
   'বাকিতে ফাও খাওয়া ফাতরা পোলাপাইনকে নগদ ছাড়া কিছু দিবা না।',
-  'চাঁদাবাজ বা মাস্তান ভয় দেখাইলে টেকা না দিয়া ৯৯৯ নম্বরে পুলিশকে কল করবা।',
-  'বয়স যাচাই ও এনআইডি কার্ড না দেইখা কখনোই ১৮+ পণ্য বিক্রি করবা না।',
+  'চাঁদাবাজ মাস্তান বা নেতা ভয় দেখাইলে মাথা নত না কইরা কড়া জবাব ও ৯৯৯ নম্বরে পুলিশে কল করবা।',
+  'ভাইরাল ব্লগার, বিদেশি মেহমান ও ব্যস্ত অফিস বস্‌কে দ্রুত ও আন্তরিক সেবা দিলে বিশাল বোনাস পাওয়া যায়।',
+];
+
+const STARTER_SEQUENCE_IDS = [
+  'good_student_singara',
+  'good_office_cha',
+  'underage_boy_cig_1',
+  'good_para_uncle',
+  'gully_gang_baki_1',
+];
+
+const NEW_CHARACTER_IDS = [
+  'viral_food_blogger_new',
+  'neta_chadabaz_new',
+  'corporate_boss_new',
+  'foreign_tourist_new',
 ];
 
 /**
- * True Random Shuffle Encounter Picker:
- * - Never uses a fixed predictable sequence — picks randomly from the entire character pool from turn 1.
- * - Guarantees the exact same character never repeats twice in a row (`e.id !== lastEncounterId`).
- * - During Monsoon Rain (`isRaining`), boosts rain-soaked double-bonus customers while keeping all characters possible.
+ * Progressive No-Repeat Encounter Picker:
+ * 1. Early turns serve classic starter characters cleanly once each (NEVER repeats starters after completion).
+ * 2. Once starters finish (or score climbs), seamlessly introduces all 4 new progressive characters
+ *    (Viral Food Blogger, Political Neta Chadabaz, Corporate Boss, Foreign Tourist) alongside trickier challenges,
+ *    ensuring zero back-to-back repeats (`e.id !== lastEncounterId`).
  */
 export function pickEndlessEncounter(
-  _encounterNumber: number,
-  isRaining: boolean,
-  rainJustStarted: boolean,
+  encounterNumber: number,
+  points: number,
+  seenEncounterIds: Set<string>,
   lastEncounterId: string | null
 ): EncounterDef {
-  const candidates = ENCOUNTERS_POOL.filter((e) => e.id !== lastEncounterId);
-  const pool = candidates.length > 0 ? candidates : ENCOUNTERS_POOL;
-
-  if (rainJustStarted) {
-    const rainPool = pool.filter((e) => e.category === 'rain_customer');
-    if (rainPool.length > 0) {
-      return rainPool[Math.floor(Math.random() * rainPool.length)];
+  // Phase 1: Serve unseen starter characters sequentially in early turns (never repeat any starter)
+  if (encounterNumber < STARTER_SEQUENCE_IDS.length && points < 200) {
+    const nextStarterId = STARTER_SEQUENCE_IDS.find((id) => !seenEncounterIds.has(id));
+    if (nextStarterId) {
+      const found = ENCOUNTERS_POOL.find((e) => e.id === nextStarterId);
+      if (found) return found;
     }
   }
 
-  if (isRaining && Math.random() < 0.45) {
-    const rainPool = pool.filter((e) => e.category === 'rain_customer');
-    if (rainPool.length > 0) {
-      return rainPool[Math.floor(Math.random() * rainPool.length)];
-    }
+  // Phase 2: Post-starter progressive pool (excludes all starters so starters NEVER repeat)
+  const postStarterPool = ENCOUNTERS_POOL.filter((e) => !e.isStarter);
+
+  // Guarantee player meets every one of the 4 new characters promptly before randomizing
+  const unseenNew = postStarterPool.filter(
+    (e) => NEW_CHARACTER_IDS.includes(e.id) && !seenEncounterIds.has(e.id) && e.id !== lastEncounterId
+  );
+  if (unseenNew.length > 0) {
+    return unseenNew[Math.floor(Math.random() * unseenNew.length)];
   }
 
-  return pool[Math.floor(Math.random() * pool.length)];
+  // Otherwise pick randomly from post-starter pool (weighted slightly toward the 4 new showcase characters)
+  const nonRepeatingPool = postStarterPool.filter((e) => e.id !== lastEncounterId);
+  const candidates = nonRepeatingPool.length > 0 ? nonRepeatingPool : postStarterPool;
+
+  const newCharsOnly = candidates.filter((e) => NEW_CHARACTER_IDS.includes(e.id));
+  if (newCharsOnly.length > 0 && Math.random() < 0.68) {
+    return newCharsOnly[Math.floor(Math.random() * newCharsOnly.length)];
+  }
+
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }

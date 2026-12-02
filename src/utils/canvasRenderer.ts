@@ -6,7 +6,6 @@ import {
   MamaMood,
   Particle,
   PoliceOfficerEntity,
-  RainDrop,
   SlapEffect,
   TrafficVehicle,
 } from '../types/game';
@@ -34,15 +33,14 @@ export interface SimpleSceneState {
   coins: FlyingCoin[];
   floatingTexts: FloatingText[];
   traffic: TrafficVehicle[];
-  isRaining: boolean;
-  rainDrops: RainDrop[];
-  lightningFlash: number;
 }
 
 export interface SceneRenderResult {
   bubbleRect: BubbleHitRect | null;
   replayBtnRect: BubbleHitRect | null;
 }
+
+const BN_FONT_STACK = '"Hind Siliguri", "Noto Sans Bengali", sans-serif';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -71,21 +69,43 @@ function wrapTextLines(
   text: string,
   maxWidth: number
 ): string[] {
-  const words = text.split(' ');
+  const paragraphs = text.split('\n');
   const lines: string[] = [];
-  let current = '';
 
-  for (const w of words) {
-    const test = current ? `${current} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && current) {
-      lines.push(current);
-      current = w;
-    } else {
-      current = test;
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    let current = '';
+
+    for (const w of words) {
+      const test = current ? `${current} ${w}` : w;
+      if (ctx.measureText(test).width > maxWidth) {
+        if (current) {
+          lines.push(current);
+          current = '';
+        }
+        if (ctx.measureText(w).width > maxWidth) {
+          let chunk = '';
+          for (const ch of w) {
+            if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          current = chunk;
+        } else {
+          current = w;
+        }
+      } else {
+        current = test;
+      }
     }
+    if (current) lines.push(current);
   }
-  if (current) lines.push(current);
-  return lines;
+
+  return lines.length > 0 ? lines : [text];
 }
 
 export interface PortraitSceneMetrics {
@@ -148,59 +168,36 @@ export function renderFaceToFaceScene(
     ctx.translate(Math.sin(t * 76) * amp, Math.cos(t * 62) * amp * 0.7);
   }
 
-  // 1. Evening Dhaka Sky Gradient (Dark Monsoon Storm when raining!)
+  // 1. Evening Dhaka Sky Gradient (Warm Vivid Twilight)
   const skyGrad = ctx.createLinearGradient(0, 0, 0, roadY + 24);
-  if (state.isRaining) {
-    skyGrad.addColorStop(0, '#090D1C');
-    skyGrad.addColorStop(0.55, '#17233B');
-    skyGrad.addColorStop(1, '#2D3E55');
-  } else {
-    skyGrad.addColorStop(0, '#171130');
-    skyGrad.addColorStop(0.55, '#41234E');
-    skyGrad.addColorStop(1, '#CC683C');
-  }
+  skyGrad.addColorStop(0, '#171130');
+  skyGrad.addColorStop(0.55, '#41234E');
+  skyGrad.addColorStop(1, '#CC683C');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-24, -24, width + 48, height + 48);
 
-  if (state.isRaining) {
-    // Rolling Monsoon Storm Clouds
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    const cloudSpan = Math.ceil(width / 150) + 2;
-    for (let c = 0; c < cloudSpan; c++) {
-      const cx = ((c * 165 + t * 18) % (width + 200)) - 100;
-      const cy = 22 + (c % 2) * 16;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
-      ctx.arc(cx + 36, cy + 6, 36, 0, Math.PI * 2);
-      ctx.arc(cx - 32, cy + 8, 32, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  } else {
-    // Twinkling Stars & Crescent Moon
-    ctx.fillStyle = '#FEF3C7';
-    for (let i = 0; i < 20; i++) {
-      const sx = (i * 193 + 37) % Math.max(100, width);
-      const sy = (i * 83 + 22) % Math.max(60, roadY * 0.65);
-      ctx.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(t * 1.4 + i));
-      ctx.beginPath();
-      ctx.arc(sx, sy, (i % 2) + 1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    const moonX = width * 0.87;
-    const moonY = Math.max(76, roadY * 0.38);
-    ctx.fillStyle = '#FDE68A';
+  // Twinkling Stars & Crescent Moon
+  ctx.fillStyle = '#FEF3C7';
+  for (let i = 0; i < 20; i++) {
+    const sx = (i * 193 + 37) % Math.max(100, width);
+    const sy = (i * 83 + 22) % Math.max(60, roadY * 0.65);
+    ctx.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(t * 1.4 + i));
     ctx.beginPath();
-    ctx.arc(moonX, moonY, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#2A1A3E';
-    ctx.beginPath();
-    ctx.arc(moonX + 6, moonY - 4, 14, 0, Math.PI * 2);
+    ctx.arc(sx, sy, (i % 2) + 1, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
+
+  const moonX = width * 0.87;
+  const moonY = Math.max(76, roadY * 0.38);
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2A1A3E';
+  ctx.beginPath();
+  ctx.arc(moonX + 6, moonY - 4, 14, 0, Math.PI * 2);
+  ctx.fill();
 
   // 2. Old Dhaka Skyline Buildings with Arched Windows
   const buildingCount = Math.ceil(width / 96) + 1;
@@ -349,40 +346,6 @@ export function renderFaceToFaceScene(
     ctx.restore();
   });
 
-  // 9b. Dhaka Monsoon Rain Streaks & Road Splashes
-  if (state.isRaining && state.rainDrops.length > 0) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (const drop of state.rainDrops) {
-      ctx.moveTo(drop.x, drop.y);
-      ctx.lineTo(drop.x - drop.len * 0.24, drop.y + drop.len);
-    }
-    ctx.stroke();
-
-    // Subtle puddle splashes on road / counter edge
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-    ctx.lineWidth = 1.2;
-    for (let s = 0; s < 8; s++) {
-      const sx = ((s * 173 + Math.floor(t * 95)) % Math.max(120, width));
-      const sy = roadY + 18 + ((s * 31) % Math.max(20, sidewalkY - roadY - 12));
-      const r = 3 + ((t * 14 + s * 2.1) % 6);
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, r, r * 0.35, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    if (state.lightningFlash > 0) {
-      ctx.save();
-      ctx.fillStyle = `rgba(224, 242, 254, ${Math.min(0.32, state.lightningFlash)})`;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    }
-  }
-
   // 10. Giant Comic Speech Bubble at Top of Stall (Upper-Middle Customer Dialogue)
   if (
     state.character &&
@@ -457,7 +420,7 @@ export function renderFaceToFaceScene(
     ctx.stroke();
 
     ctx.fillStyle = '#78350F';
-    ctx.font = 'bold 16px "Hind Siliguri", sans-serif';
+    ctx.font = `bold 16px ${BN_FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('৳', 0, 1);
@@ -474,7 +437,7 @@ export function renderFaceToFaceScene(
     const alpha = Math.min(1, ft.life / (ft.maxLife * 0.45));
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = `700 ${isCompact ? 18 : 22}px "Hind Siliguri", sans-serif`;
+    ctx.font = `700 ${isCompact ? 18 : 22}px ${BN_FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.lineWidth = 5;
     ctx.strokeStyle = '#1A0F0A';
@@ -564,7 +527,7 @@ function drawTinRoofAndLights(
   ctx.stroke();
 
   ctx.fillStyle = '#FEF9C3';
-  ctx.font = `700 ${isCompact ? 12 : 14}px "Hind Siliguri", sans-serif`;
+  ctx.font = `700 ${isCompact ? 12 : 14}px ${BN_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('মামার টং দোকান · চা ও সিঙ্গারা', signX + signW / 2, signY + signH / 2 + 1, signW - 14);
@@ -734,9 +697,17 @@ interface SkinPalette {
 }
 
 const SKIN_PALETTES: Record<
-  'fair' | 'warm' | 'medium' | 'tan' | 'deep' | 'flushed',
+  'touristFair' | 'fair' | 'warm' | 'medium' | 'tan' | 'deep' | 'flushed',
   SkinPalette
 > = {
+  touristFair: {
+    base: '#F5C4A1',
+    highlight: '#FFE2CC',
+    shadow: '#D49870',
+    deepShadow: '#9F643E',
+    blush: 'rgba(232, 114, 98, 0.25)',
+    lip: '#C46858',
+  },
   fair: {
     base: '#E3A479',
     highlight: '#F6C9A8',
@@ -794,9 +765,12 @@ type OutfitArchetype =
   | 'school_uniform'
   | 'varsity_headphones'
   | 'disguised_hoodie'
-  | 'rickshaw_gamcha'
   | 'office_smart'
   | 'blogger_camera'
+  | 'viral_blogger'
+  | 'neta_koti'
+  | 'corporate_suit'
+  | 'tourist_floral'
   | 'boro_bhai_swag'
   | 'police_uniform';
 
@@ -807,10 +781,15 @@ function resolveSkinPalette(
   isFurious: boolean
 ): SkinPalette {
   if (isFurious) return SKIN_PALETTES.flushed;
-  if (persona === 'school_kid' || persona === 'disguised_kid') return SKIN_PALETTES.fair;
-  if (persona === 'good_blogger') return SKIN_PALETTES.warm;
-  if (persona === 'office_worker' || persona === 'para_uncle') return SKIN_PALETTES.medium;
-  if (persona === 'rain_customer' || persona === 'arrogant_youtuber') return SKIN_PALETTES.tan;
+  if (persona === 'foreign_tourist') return SKIN_PALETTES.touristFair;
+  if (persona === 'school_kid' || persona === 'disguised_kid' || persona === 'corporate_boss') {
+    return SKIN_PALETTES.fair;
+  }
+  if (persona === 'good_blogger' || persona === 'viral_food_blogger') return SKIN_PALETTES.warm;
+  if (persona === 'office_worker' || persona === 'para_uncle' || persona === 'neta_chadabaz') {
+    return SKIN_PALETTES.medium;
+  }
+  if (persona === 'arrogant_youtuber') return SKIN_PALETTES.tan;
   if (persona === 'chadabaz') return SKIN_PALETTES.deep;
   return SKIN_PALETTES.warm;
 }
@@ -824,9 +803,12 @@ function resolveOutfitArchetype(char: ActiveCharacter): OutfitArchetype {
       : 'varsity_headphones';
   }
   if (persona === 'disguised_kid') return 'disguised_hoodie';
-  if (persona === 'rain_customer') return 'rickshaw_gamcha';
   if (persona === 'office_worker') return 'office_smart';
   if (persona === 'good_blogger') return 'blogger_camera';
+  if (persona === 'viral_food_blogger') return 'viral_blogger';
+  if (persona === 'neta_chadabaz') return 'neta_koti';
+  if (persona === 'corporate_boss') return 'corporate_suit';
+  if (persona === 'foreign_tourist') return 'tourist_floral';
   if (persona === 'arrogant_youtuber' || persona === 'chadabaz' || persona === 'gully_gang') {
     return 'boro_bhai_swag';
   }
@@ -1037,18 +1019,6 @@ function drawSculptedTorso(
     midColor = '#0D9488';
     shadeColor = '#115E59';
     accentColor = '#F97316';
-  } else if (archetype === 'rickshaw_gamcha') {
-    const rickSchemes = [
-      { top: '#60A5FA', mid: '#2563EB', shade: '#1E40AF', acc: '#E11D48' },
-      { top: '#38BDF8', mid: '#0284C7', shade: '#075985', acc: '#DC2626' },
-      { top: '#A3E635', mid: '#65A30D', shade: '#3F6212', acc: '#E11D48' },
-      { top: '#FB923C', mid: '#EA580C', shade: '#9A3412', acc: '#DC2626' },
-    ];
-    const s = rickSchemes[lookVariant % rickSchemes.length];
-    topColor = s.top;
-    midColor = s.mid;
-    shadeColor = s.shade;
-    accentColor = s.acc;
   } else if (archetype === 'office_smart') {
     const officeSchemes = [
       { top: '#E0F2FE', mid: '#BAE6FD', shade: '#7DD3FC', acc: '#1D4ED8' },
@@ -1066,6 +1036,27 @@ function drawSculptedTorso(
     midColor = '#F59E0B';
     shadeColor = '#B45309';
     accentColor = '#1E293B';
+  } else if (archetype === 'viral_blogger') {
+    topColor = '#FB7185';
+    midColor = '#F43F5E';
+    shadeColor = '#9F1239';
+    accentColor = '#0F172A';
+  } else if (archetype === 'neta_koti') {
+    // Crisp White Panjabi base (sleeve stays crisp white) + Black Koti vest overlay!
+    topColor = '#FFFFFF';
+    midColor = '#F8FAFC';
+    shadeColor = '#CBD5E1';
+    accentColor = '#0F172A';
+  } else if (archetype === 'corporate_suit') {
+    topColor = '#F8FAFC';
+    midColor = '#E2E8F0';
+    shadeColor = '#94A3B8';
+    accentColor = '#B91C1C';
+  } else if (archetype === 'tourist_floral') {
+    topColor = '#22D3EE';
+    midColor = '#06B6D4';
+    shadeColor = '#0E7490';
+    accentColor = '#FACC15';
   } else if (archetype === 'boro_bhai_swag') {
     if (lookVariant === 99) {
       topColor = '#475569';
@@ -1232,23 +1223,6 @@ function drawSculptedTorso(
     ctx.stroke();
 
     drawOverEarHeadphones(ctx, '#F97316', breath);
-  } else if (archetype === 'rickshaw_gamcha') {
-    // Open cotton shirt collar + button strip
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-8, -59 - breath * 0.8);
-    ctx.lineTo(0, -46 - breath * 0.5);
-    ctx.lineTo(8, -59 - breath * 0.8);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, -46 - breath * 0.5);
-    ctx.lineTo(0, -16);
-    ctx.stroke();
-
-    // Richly woven red-white checked Bengali gamcha draped over shoulder!
-    drawShoulderGamcha(ctx, accentColor, t, seed);
   } else if (archetype === 'office_smart') {
     // Tailored pointed collar + tie + pocket pen
     ctx.fillStyle = '#FFFFFF';
@@ -1285,8 +1259,8 @@ function drawSculptedTorso(
     ctx.strokeRect(7, -39, 9, 10);
     ctx.fillStyle = '#FACC15';
     ctx.fillRect(10, -42, 2, 5);
-  } else if (archetype === 'blogger_camera') {
-    // Crew tee under open shirt + DSLR neck strap
+  } else if (archetype === 'blogger_camera' || archetype === 'viral_blogger') {
+    // Stylish layered streetwear vest + studio lavalier clip mic + lanyard
     ctx.fillStyle = '#FFFBEB';
     ctx.beginPath();
     ctx.moveTo(-9, -60 - breath * 0.8);
@@ -1296,13 +1270,189 @@ function drawSculptedTorso(
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.moveTo(-12, -59 - breath * 0.8);
-    ctx.lineTo(0, -30);
-    ctx.lineTo(12, -59 - breath * 0.8);
+    // Denim / Street Jacket Panels
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.5;
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.moveTo(side * 9.5, -59 - breath * 0.8);
+      ctx.lineTo(side * halfW, shoulderY + 6);
+      ctx.lineTo(side * (halfW - 3.5), 4);
+      ctx.lineTo(side * 8.5, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Studio clip-on wireless mic badge with glowing green indicator!
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 1.2;
+    drawRoundedRect(ctx, -4.5, -43, 9, 6.5, 2);
+    ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#22C55E';
+    ctx.beginPath();
+    ctx.arc(1.8, -39.8, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (archetype === 'neta_koti') {
+    // Crisp White Panjabi Standing Collar + Tailored Black Political Koti (Waistcoat)!
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.6;
+    drawRoundedRect(ctx, -9.5, -62 - breath * 0.8, 19, 6.5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Black Koti (Mujib-style / Netaji Waistcoat) over White Panjabi
+    const kotiGrad = ctx.createLinearGradient(-halfW + 4, -56, halfW - 4, 4);
+    kotiGrad.addColorStop(0, '#334155');
+    kotiGrad.addColorStop(0.35, '#1E293B');
+    kotiGrad.addColorStop(1, '#090D16');
+    ctx.fillStyle = kotiGrad;
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-10.5, -57 - breath * 0.8);
+    ctx.lineTo(-halfW + 4.5, shoulderY + 7);
+    ctx.lineTo(-halfW + 3.5, 4);
+    ctx.lineTo(halfW - 3.5, 4);
+    ctx.lineTo(halfW - 4.5, shoulderY + 7);
+    ctx.lineTo(10.5, -57 - breath * 0.8);
+    ctx.lineTo(4.5, -45 - breath * 0.5);
+    ctx.lineTo(-4.5, -45 - breath * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertical center seam + golden metallic buttons
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -45);
+    ctx.lineTo(0, 4);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    for (let b = 0; b < 4; b++) {
+      ctx.beginPath();
+      ctx.arc(0, -39 + b * 9.5, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Red/Gold leader pocket square on left chest
+    ctx.fillStyle = '#DC2626';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(7.5, -36);
+    ctx.lineTo(11.5, -42);
+    ctx.lineTo(15.5, -36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(6.5, -36, 10, 2.5);
+  } else if (archetype === 'corporate_suit') {
+    // Formal White/Ice-Blue Shirt + Crimson Silk Tie + Tailored Charcoal Blazer Vest!
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.7;
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.moveTo(side * 10, -59 - breath * 0.8);
+      ctx.lineTo(side * halfW, shoulderY + 6);
+      ctx.lineTo(side * (halfW - 3.5), 4);
+      ctx.lineTo(side * 6, 4);
+      ctx.lineTo(side * 1.5, -24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Crisp Collar + Silk Power Tie
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-9, -60 - breath * 0.8);
+    ctx.lineTo(-2, -51);
+    ctx.lineTo(-10, -47);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(9, -60 - breath * 0.8);
+    ctx.lineTo(2, -51);
+    ctx.lineTo(10, -47);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.moveTo(-3, -54);
+    ctx.lineTo(3, -54);
+    ctx.lineTo(4.6, -24);
+    ctx.lineTo(0, -17);
+    ctx.lineTo(-4.6, -24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Corporate Employee ID Lanyard Tag
+    ctx.fillStyle = '#38BDF8';
+    drawRoundedRect(ctx, 8, -32, 8.5, 11, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (archetype === 'tourist_floral') {
+    // Colorful Hawaiian Tropical Floral Shirt + Travel Backpack Straps
+    ctx.fillStyle = '#FEF08A';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-8, -59 - breath * 0.8);
+    ctx.lineTo(0, -45);
+    ctx.lineTo(8, -59 - breath * 0.8);
+    ctx.stroke();
+
+    // Bright floral print blossoms across shirt
+    const flowers = [
+      { fx: -12, fy: -38, c: '#F43F5E' },
+      { fx: 11, fy: -29, c: '#FACC15' },
+      { fx: -7, fy: -19, c: '#FB923C' },
+      { fx: 13, fy: -43, c: '#F472B6' },
+      { fx: 2, fy: -32, c: '#A3E635' },
+    ];
+    flowers.forEach((fl) => {
+      ctx.fillStyle = fl.c;
+      for (let p = 0; p < 5; p++) {
+        const a = (p * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(fl.fx + Math.cos(a) * 2.5, fl.fy + Math.sin(a) * 2.5, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(fl.fx, fl.fy, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Sturdy Travel Backpack Straps over shoulders
+    ctx.fillStyle = '#EA580C';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.5;
+    [-1, 1].forEach((s) => {
+      ctx.beginPath();
+      ctx.moveTo(s * 12, -57 - breath * 0.8);
+      ctx.lineTo(s * 18.5, -52 - breath * 0.8);
+      ctx.lineTo(s * 20, -10);
+      ctx.lineTo(s * 14, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
   } else if (archetype === 'boro_bhai_swag') {
     // Popped street collar lapels + gold chain swagger
     ctx.fillStyle = accentColor;
@@ -1751,6 +1901,8 @@ function drawSculptedHumanHead(
       | 'rickshaw_tousled'
       | 'office_neat'
       | 'blogger_quiff'
+      | 'neta_swept'
+      | 'tourist_blonde'
       | 'chadabaz_bandana'
       | 'spiky'
       | 'cap'
@@ -1763,7 +1915,6 @@ function drawSculptedHumanHead(
     isBlinking: boolean;
     popOutEyes: boolean;
     talkingTimer: number;
-    isRainSoaked: boolean;
     isChadabaz: boolean;
     headTilt: number;
     t: number;
@@ -1784,7 +1935,6 @@ function drawSculptedHumanHead(
     isBlinking,
     popOutEyes,
     talkingTimer,
-    isRainSoaked,
     isChadabaz,
     headTilt,
     t,
@@ -2317,6 +2467,28 @@ function drawSculptedHumanHead(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (hairStyle === 'neta_swept') {
+    // Dignified swept-back politician hair with commanding volume
+    ctx.beginPath();
+    ctx.moveTo(-rW * 0.95, headY - 2);
+    ctx.bezierCurveTo(-rW * 1.05, headY - 22, -6, headY - 27, 2, headY - 25.5);
+    ctx.bezierCurveTo(14, headY - 26, rW * 1.05, headY - 20, rW * 0.95, headY - 2);
+    ctx.quadraticCurveTo(rW * 0.68, headY - 13, 0, headY - 14.5);
+    ctx.quadraticCurveTo(-rW * 0.68, headY - 13, -rW * 0.95, headY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (hairStyle === 'tourist_blonde') {
+    // Sun-kissed golden blonde wavy locks
+    ctx.beginPath();
+    ctx.moveTo(-rW * 0.98, headY - 1);
+    ctx.bezierCurveTo(-rW * 1.12, headY - 24, -4, headY - 31, 6, headY - 27);
+    ctx.bezierCurveTo(17, headY - 25, rW * 1.08, headY - 16, rW * 0.95, headY - 1);
+    ctx.quadraticCurveTo(10, headY - 13, 2, headY - 8);
+    ctx.quadraticCurveTo(-7, headY - 14, -14, headY - 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else if (hairStyle === 'rickshaw_tousled') {
     // Rugged windswept hair with natural front locks
     ctx.beginPath();
@@ -2357,7 +2529,7 @@ function drawSculptedHumanHead(
     ctx.stroke();
   }
 
-  // Sweat drops & rain droplets
+  // Sweat drops when nervous
   if (isNervous || isPuppy) {
     const dropY = (t * 25) % 9;
     ctx.fillStyle = '#38BDF8';
@@ -2367,14 +2539,6 @@ function drawSculptedHumanHead(
     ctx.ellipse(rW - 1, headY - 10 + dropY, 2.3, 4.0, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }
-  if (isRainSoaked) {
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
-    const d1 = (t * 22) % 9;
-    ctx.beginPath();
-    ctx.ellipse(-rW + 3, headY - 12 + d1, 1.8, 3.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(rW - 3, headY - 8 + ((d1 + 4.5) % 9), 1.8, 3.2, 0, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   ctx.restore();
@@ -2518,7 +2682,6 @@ function drawGullyGangGroup(
       isBlinking: char.isBlinking,
       popOutEyes: false,
       talkingTimer: idx >= 2 ? char.talkingTimer : 0,
-      isRainSoaked: false,
       isChadabaz: false,
       headTilt,
       t,
@@ -2547,7 +2710,7 @@ function drawBigExpressiveCharacter(
   const archetype = resolveOutfitArchetype(char);
   const isFurious = char.expression === 'angry';
   const skin = resolveSkinPalette(persona, isFurious);
-  const isBulky = persona === 'chadabaz';
+  const isBulky = persona === 'chadabaz' || persona === 'neta_chadabaz';
   const isYouth = persona === 'school_kid' || persona === 'disguised_kid';
   const torsoW = isBulky ? 56 : isYouth ? 45 : 49;
 
@@ -2578,6 +2741,24 @@ function drawBigExpressiveCharacter(
     ctx.rotate(bodyLean);
   }
 
+  // Foreign Tourist: Colorful Travel Backpack visible behind shoulders
+  if (persona === 'foreign_tourist') {
+    ctx.fillStyle = '#EA580C';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2.0;
+    drawRoundedRect(ctx, -torsoW / 2 - 7, -56 - breath * 0.8, 12, 34, 5);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRect(ctx, torsoW / 2 - 5, -56 - breath * 0.8, 12, 34, 5);
+    ctx.fill();
+    ctx.stroke();
+    // Rolled sleeping mat / bottle on backpack side
+    ctx.fillStyle = '#FACC15';
+    drawRoundedRect(ctx, -torsoW / 2 - 8, -50, 7, 14, 3);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // 1. Torso & Neck
   const sleeveColors = drawSculptedTorso(
     ctx,
@@ -2597,6 +2778,7 @@ function drawBigExpressiveCharacter(
   const talkWaveL = isTalking ? Math.sin(t * 4.4 + seed) * 0.12 : 0;
   const talkWaveR = isTalking ? Math.sin(t * 5.1 + seed + 0.7) * 0.16 : 0;
 
+  const hasLeftProp = persona === 'viral_food_blogger' || persona === 'corporate_boss';
   const hasRightProp =
     char.showIdCard ||
     persona === 'good_blogger' ||
@@ -2605,12 +2787,78 @@ function drawBigExpressiveCharacter(
 
   const leftUpperAng = char.scaredRun
     ? -1.6 + Math.sin(t * 18) * 0.3
+    : persona === 'viral_food_blogger'
+    ? -0.58 + armBreathL * 0.5
+    : persona === 'corporate_boss'
+    ? -0.18 + armBreathL * 0.3
     : -0.22 + armBreathL - talkWaveL * 0.5;
   const leftElbowBend = char.scaredRun
     ? -0.5
+    : persona === 'viral_food_blogger'
+    ? 1.32 + Math.sin(t * 2.2 + seed) * 0.05
+    : persona === 'corporate_boss'
+    ? 0.25
     : isTalking
     ? 0.62 + talkWaveL
     : 0.42 + armBreathL * 0.7;
+
+  const drawLeftHeldProp =
+    persona === 'viral_food_blogger'
+      ? () => {
+          // Extended Selfie Stick + Smartphone with live REC dot!
+          ctx.save();
+          ctx.translate(1, 2);
+          ctx.rotate(0.85);
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = INK_DARK;
+          ctx.lineWidth = 1.6;
+          drawRoundedRect(ctx, -1.6, -32, 3.2, 36, 1.5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Smartphone holder + horizontal phone screen
+          drawRoundedRect(ctx, -9.5, -45, 19, 13, 2.8);
+          ctx.fillStyle = '#0F172A';
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#38BDF8';
+          drawRoundedRect(ctx, -7.5, -43, 15, 9, 1.5);
+          ctx.fill();
+          if (Math.sin(t * 8) > -0.35) {
+            ctx.fillStyle = '#EF4444';
+            ctx.beginPath();
+            ctx.arc(-5, -40.5, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      : persona === 'corporate_boss'
+      ? () => {
+          // Executive Leather Briefcase with brass clasp!
+          ctx.save();
+          ctx.translate(0, 7);
+          ctx.rotate(-0.12);
+          ctx.strokeStyle = INK_DARK;
+          ctx.lineWidth = 1.7;
+          // Handle
+          ctx.beginPath();
+          ctx.arc(0, -1, 4.5, Math.PI, 0);
+          ctx.stroke();
+          // Briefcase body
+          const bGrad = ctx.createLinearGradient(-12, 0, 12, 16);
+          bGrad.addColorStop(0, '#78350F');
+          bGrad.addColorStop(1, '#451A03');
+          ctx.fillStyle = bGrad;
+          drawRoundedRect(ctx, -12, 0, 24, 16, 3);
+          ctx.fill();
+          ctx.stroke();
+          // Brass buckle
+          ctx.fillStyle = '#FACC15';
+          drawRoundedRect(ctx, -2.5, 4.5, 5, 3.2, 1);
+          ctx.fill();
+          ctx.restore();
+        }
+      : undefined;
 
   drawArticulatedArmAndHand(ctx, {
     sx: -torsoW / 2 + 1,
@@ -2624,14 +2872,20 @@ function drawBigExpressiveCharacter(
       shade: sleeveColors.sleeveShade,
     },
     longSleeve:
-      archetype === 'panjabi' || archetype === 'office_smart' || archetype === 'disguised_hoodie',
+      archetype === 'panjabi' ||
+      archetype === 'office_smart' ||
+      archetype === 'disguised_hoodie' ||
+      archetype === 'neta_koti' ||
+      archetype === 'corporate_suit',
     side: -1,
-    handPose:
-      persona === 'chadabaz' && char.expression !== 'dizzy'
-        ? 'fist'
-        : isTalking
-        ? 'gesture'
-        : 'relaxed',
+    handPose: hasLeftProp
+      ? 'grip'
+      : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
+      ? 'fist'
+      : isTalking
+      ? 'gesture'
+      : 'relaxed',
+    drawHeldProp: drawLeftHeldProp,
   });
 
   const rightUpperAng = char.scaredRun
@@ -2640,7 +2894,7 @@ function drawBigExpressiveCharacter(
     ? 0.42 + armBreathR * 0.5
     : char.expression === 'happy'
     ? 0.52 + Math.sin(t * 8) * 0.14
-    : persona === 'chadabaz' && char.expression !== 'dizzy'
+    : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
     ? 0.36 + armBreathR
     : 0.22 + armBreathR + talkWaveR * 0.5;
 
@@ -2785,16 +3039,25 @@ function drawBigExpressiveCharacter(
       shade: sleeveColors.sleeveShade,
     },
     longSleeve:
-      archetype === 'panjabi' || archetype === 'office_smart' || archetype === 'disguised_hoodie',
+      archetype === 'panjabi' ||
+      archetype === 'office_smart' ||
+      archetype === 'disguised_hoodie' ||
+      archetype === 'neta_koti' ||
+      archetype === 'corporate_suit',
     side: 1,
     handPose: hasRightProp
       ? 'grip'
-      : persona === 'chadabaz' && char.expression !== 'dizzy'
+      : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
       ? 'fist'
       : isTalking
       ? 'gesture'
       : 'relaxed',
-    hasWatch: persona === 'office_worker' || persona === 'arrogant_youtuber' || persona === 'chadabaz',
+    hasWatch:
+      persona === 'office_worker' ||
+      persona === 'arrogant_youtuber' ||
+      persona === 'chadabaz' ||
+      persona === 'corporate_boss' ||
+      persona === 'neta_chadabaz',
     drawHeldProp,
   });
 
@@ -2815,14 +3078,27 @@ function drawBigExpressiveCharacter(
     hairStyle = archetype === 'school_uniform' ? 'school_kid' : 'varsity';
   } else if (persona === 'disguised_kid') {
     hairStyle = 'backwards_cap';
-  } else if (persona === 'rain_customer') {
-    hairStyle = 'rickshaw_tousled';
-    facialHair = variant % 2 === 0 ? 'stubble' : 'neat_mustache';
   } else if (persona === 'office_worker') {
     hairStyle = 'office_neat';
     facialHair = 'neat_mustache';
-  } else if (persona === 'good_blogger') {
+  } else if (persona === 'good_blogger' || persona === 'viral_food_blogger') {
     hairStyle = 'blogger_quiff';
+    if (persona === 'viral_food_blogger') {
+      facialHair = 'stubble';
+    }
+  } else if (persona === 'neta_chadabaz') {
+    hairStyle = 'neta_swept';
+    glasses = 'sunglasses_dark';
+    facialHair = 'neat_mustache';
+  } else if (persona === 'corporate_boss') {
+    hairStyle = 'office_neat';
+    glasses = 'round_specs';
+    facialHair = 'stubble';
+  } else if (persona === 'foreign_tourist') {
+    hairColor = '#D97706';
+    hairHighlight = '#FDE047';
+    hairStyle = 'tourist_blonde';
+    glasses = 'sunglasses_gold';
   } else if (persona === 'arrogant_youtuber') {
     hairStyle = 'pomp';
     glasses = 'sunglasses_gold';
@@ -2851,8 +3127,7 @@ function drawBigExpressiveCharacter(
     isBlinking: char.isBlinking,
     popOutEyes: char.popOutEyes,
     talkingTimer: char.talkingTimer,
-    isRainSoaked: char.isRainSoaked || persona === 'rain_customer',
-    isChadabaz: persona === 'chadabaz',
+    isChadabaz: persona === 'chadabaz' || persona === 'neta_chadabaz',
     headTilt,
     t,
     idleSeed: seed,
@@ -3004,7 +3279,6 @@ function drawBigPoliceOfficer(
     isBlinking: officerBlink,
     popOutEyes: false,
     talkingTimer: officer.shoutVisible && officer.shoutTimer > 0 ? 1 : 0,
-    isRainSoaked: false,
     isChadabaz: false,
     headTilt: Math.sin(t * 1.6) * 0.025,
     t,
@@ -3013,11 +3287,11 @@ function drawBigPoliceOfficer(
 
   if (officer.shoutVisible && officer.shoutTimer > 0) {
     const policeLine = 'অ্যাই চান্দাবাজ! হাত উপরে তোল—চল থানায় চল হিরো!';
-    ctx.font = '700 10.5px "Hind Siliguri", sans-serif';
+    ctx.font = `700 11px ${BN_FONT_STACK}`;
     const pLines = wrapTextLines(ctx, policeLine, 176);
-    const pLineH = 14;
-    const pbW = 192;
-    const pbH = Math.max(30, pLines.length * pLineH + 12);
+    const pLineH = 15;
+    const pbW = 196;
+    const pbH = Math.max(32, pLines.length * pLineH + 14);
     const pbY = -118 - pbH;
 
     ctx.fillStyle = INK_DARK;
@@ -3072,11 +3346,11 @@ function drawTopComicBubble(
   const by = topY - bounce;
 
   const fontSize = isCompact ? 14 : 15.5;
-  ctx.font = `700 ${fontSize}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, char.speechBn, bw - 30);
-  const lineH = isCompact ? 19 : 21;
-  const headerH = 26;
-  const bh = headerH + lines.length * lineH + 18;
+  ctx.font = `700 ${fontSize}px ${BN_FONT_STACK}`;
+  const lines = wrapTextLines(ctx, char.speechBn, bw - 36);
+  const lineH = isCompact ? 20.5 : 22.5;
+  const headerH = 29;
+  const bh = headerH + lines.length * lineH + 20;
 
   // Hard Comic Offset Shadow
   ctx.fillStyle = '#1A0F0A';
@@ -3092,32 +3366,36 @@ function drawTopComicBubble(
 
   // Tail pointing down to character
   const tailX = Math.max(bx + 36, Math.min(bx + bw - 36, char.x));
-  ctx.fillStyle = isDanger ? '#FEF2F2' : '#FFFDF7';
+  ctx.fillStyle = isDanger ? '#FEF2F2' : char.expression === 'happy' ? '#ECFDF5' : '#FFFDF7';
   ctx.beginPath();
-  ctx.moveTo(tailX - 11, by + bh - 1);
-  ctx.lineTo(tailX, by + bh + 13);
-  ctx.lineTo(tailX + 11, by + bh - 1);
+  ctx.moveTo(tailX - 11, by + bh - 2);
+  ctx.lineTo(tailX, by + bh + 15);
+  ctx.lineTo(tailX + 11, by + bh - 2);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Character Name & Role Subheader
-  ctx.fillStyle = isDanger ? '#DC2626' : '#B45309';
-  ctx.font = `700 ${isCompact ? 11.5 : 12.5}px "Hind Siliguri", sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(
-    `${char.encounter.nameBn} · ${char.encounter.roleLabelBn}`,
-    bx + 16,
-    by + 10,
-    bw - 135
-  );
-
   // "আবার শুনুন (Replay Voice)" Badge Button on top-right of speech bubble
-  const rW = isCompact ? 96 : 108;
-  const rH = 22;
+  const rW = isCompact ? 98 : 110;
+  const rH = 23;
   const rX = bx + bw - rW - 10;
   const rY = by + 7;
+
+  // Character Name & Role Subheader (safely truncated before Replay button without font compression)
+  ctx.fillStyle = isDanger ? '#DC2626' : '#B45309';
+  ctx.font = `700 ${isCompact ? 11.5 : 12.5}px ${BN_FONT_STACK}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const maxHeaderW = bw - rW - 34;
+  let headerLabel = `${char.encounter.nameBn} · ${char.encounter.roleLabelBn}`;
+  if (ctx.measureText(headerLabel).width > maxHeaderW) {
+    while (headerLabel.length > 4 && ctx.measureText(headerLabel + '…').width > maxHeaderW) {
+      headerLabel = headerLabel.slice(0, -1);
+    }
+    headerLabel += '…';
+  }
+  ctx.fillText(headerLabel, bx + 16, by + 10);
+
   ctx.fillStyle = '#FEF08A';
   ctx.strokeStyle = '#1A0F0A';
   ctx.lineWidth = 1.8;
@@ -3126,18 +3404,18 @@ function drawTopComicBubble(
   ctx.stroke();
 
   ctx.fillStyle = '#1F1915';
-  ctx.font = `700 ${isCompact ? 10.5 : 11.5}px "Hind Siliguri", sans-serif`;
+  ctx.font = `700 ${isCompact ? 10.5 : 11.5}px ${BN_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('🔊 আবার শুনুন', rX + rW / 2, rY + rH / 2 + 0.5, rW - 8);
+  ctx.fillText('🔊 আবার শুনুন', rX + rW / 2, rY + rH / 2 + 0.5);
 
-  // Large Bengali Speech Dialogue
+  // Large Bengali Speech Dialogue (crisp natural kerning — no fillText maxWidth squashing)
   ctx.fillStyle = isDanger ? '#7F1D1D' : '#1F1915';
-  ctx.font = `700 ${fontSize}px "Hind Siliguri", sans-serif`;
+  ctx.font = `700 ${fontSize}px ${BN_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + bw / 2, by + 34 + idx * lineH, bw - 26);
+    ctx.fillText(line, bx + bw / 2, by + 36 + idx * lineH);
   });
 
   ctx.restore();
@@ -3162,10 +3440,13 @@ function drawMamaShoutBanner(
   ctx.save();
   const bw = Math.min(width - 20, 448);
   const fullText = `মামা: "${text}"`;
-  ctx.font = `700 ${isCompact ? 12.5 : 13.5}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, fullText, bw - 64);
-  const lineH = isCompact ? 16.5 : 18;
-  const bh = Math.max(52, lines.length * lineH + 18);
+  const fontSize = isCompact ? 12.5 : 13.5;
+  ctx.font = `700 ${fontSize}px ${BN_FONT_STACK}`;
+  const textAreaLeft = 48;
+  const textAreaRightPad = 14;
+  const lines = wrapTextLines(ctx, fullText, bw - textAreaLeft - textAreaRightPad);
+  const lineH = isCompact ? 18 : 20;
+  const bh = Math.max(56, lines.length * lineH + 20);
   const bx = (width - bw) / 2;
   const bounce = Math.sin(t * (isAngry ? 12 : 6)) * 1.8;
   const preferredY = counterTopY + 44;
@@ -3183,7 +3464,7 @@ function drawMamaShoutBanner(
   ctx.fill();
   ctx.stroke();
 
-  const faceX = bx + 26;
+  const faceX = bx + 27;
   const faceY = by + bh / 2;
   // Mama's sculpted mini portrait badge with soft shading & natural lip cadence
   const mamaGrad = ctx.createRadialGradient(faceX - 4, faceY - 5, 2, faceX, faceY, 16);
@@ -3263,8 +3544,9 @@ function drawMamaShoutBanner(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const startY = by + bh / 2 - ((lines.length - 1) * lineH) / 2;
+  const textCenterX = bx + textAreaLeft + (bw - textAreaLeft - textAreaRightPad) / 2;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + 20 + (bw - 24) / 2, startY + idx * lineH, bw - 62);
+    ctx.fillText(line, textCenterX, startY + idx * lineH);
   });
   ctx.restore();
   return by + bh;
@@ -3282,10 +3564,10 @@ function drawMoralBanner(
 ) {
   ctx.save();
   const bw = Math.min(width - 24, 440);
-  ctx.font = `700 ${isCompact ? 11.5 : 12.5}px "Hind Siliguri", sans-serif`;
-  const lines = wrapTextLines(ctx, `শিক্ষা: ${text}`, bw - 22).slice(0, 2);
-  const lineH = isCompact ? 15 : 16.5;
-  const bh = lines.length * lineH + 14;
+  ctx.font = `700 ${isCompact ? 11.5 : 12.5}px ${BN_FONT_STACK}`;
+  const lines = wrapTextLines(ctx, `শিক্ষা: ${text}`, bw - 28).slice(0, 2);
+  const lineH = isCompact ? 16 : 18;
+  const bh = lines.length * lineH + 16;
   // Skip drawing if Mama's reaction banner already occupies the counter above thumb buttons
   if (desiredTopY + bh > height - bottomReservePx - 4) {
     ctx.restore();
@@ -3306,7 +3588,7 @@ function drawMoralBanner(
   ctx.textBaseline = 'middle';
   const startY = by + bh / 2 - ((lines.length - 1) * lineH) / 2;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + bw / 2, startY + idx * lineH, bw - 18);
+    ctx.fillText(line, bx + bw / 2, startY + idx * lineH);
   });
   ctx.restore();
 }
@@ -3347,7 +3629,7 @@ function drawSlapEffect(ctx: CanvasRenderingContext2D, slap: SlapEffect) {
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '700 24px "Hind Siliguri", sans-serif';
+    ctx.font = `700 24px ${BN_FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 4.5;
@@ -3472,7 +3754,7 @@ function drawJuiceParticles(
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#92400E';
-      ctx.font = `bold ${Math.round(p.size * 1.05)}px "Hind Siliguri", sans-serif`;
+      ctx.font = `bold ${Math.round(p.size * 1.05)}px ${BN_FONT_STACK}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('৳', 0, 1);

@@ -9,22 +9,28 @@ export type CustomerPersonaType =
   | 'disguised_kid'
   | 'office_worker'
   | 'para_uncle'
-  | 'rain_customer'
   | 'good_blogger'
   | 'arrogant_youtuber'
   | 'gully_gang'
-  | 'chadabaz';
+  | 'chadabaz'
+  | 'viral_food_blogger'
+  | 'neta_chadabaz'
+  | 'corporate_boss'
+  | 'foreign_tourist';
 
 export type ScenarioCategory =
   | 'good_customer'
   | 'good_blogger'
-  | 'rain_customer'
   | 'underage_cigarette'
   | 'disguised_underage'
   | 'adult_cigarette'
   | 'gully_gang'
   | 'arrogant_youtuber'
-  | 'chadabaz';
+  | 'chadabaz'
+  | 'viral_food_blogger'
+  | 'neta_chadabaz'
+  | 'corporate_boss'
+  | 'foreign_tourist';
 
 export type DecisionOutcome =
   | 'serve_good'
@@ -38,7 +44,9 @@ export type DecisionOutcome =
   | 'reject_baki_good'
   | 'give_baki_bad'
   | 'slap_and_call_999'
-  | 'pay_chadabaz_bad';
+  | 'pay_chadabaz_bad'
+  | 'pay_neta_chadabaz'
+  | 'brave_reject_neta';
 
 export interface VoiceProsody {
   rate?: string;
@@ -99,6 +107,17 @@ export interface EncounterDef {
   bonusTitleBn?: string;
   moralLessonBn: string;
   propInHand?: 'tea_cup' | 'singara_plate' | 'nid_card' | 'cash_bundle' | 'umbrella' | 'none';
+  isStarter?: boolean;
+  fixedButtonOrder?: boolean;
+  patienceModifierSec?: number;
+  mamaArrivalBn?: string;
+  mamaFailShoutBn?: string;
+  arrivalVoiceBaseName?: string;
+  mamaArrivalVoiceBaseName?: string;
+  successCustomerVoiceBaseName?: string;
+  successMamaVoiceBaseName?: string;
+  failCustomerVoiceBaseName?: string;
+  failMamaVoiceBaseName?: string;
   stage1Buttons: [DecisionButtonDef, DecisionButtonDef];
   stage2Buttons?: [DecisionButtonDef, DecisionButtonDef];
 }
@@ -120,7 +139,6 @@ export interface ActiveCharacter {
   expression: CharacterExpression;
   showIdCard: boolean;
   showFoodProp: 'tea_cup' | 'singara_plate' | null;
-  isRainSoaked: boolean;
   slapRecoil: number;
   popOutEyes: boolean;
   scaredRun: boolean;
@@ -194,14 +212,6 @@ export interface Particle {
   life: number;
   maxLife: number;
   color: string;
-}
-
-export interface RainDrop {
-  x: number;
-  y: number;
-  len: number;
-  speed: number;
-  alpha: number;
 }
 
 export type JuiceParticleKind =
