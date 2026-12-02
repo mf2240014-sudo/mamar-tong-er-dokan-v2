@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   X,
   Trophy,
@@ -11,6 +11,9 @@ import {
   Play,
   Mic,
   Square,
+  Globe,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { HighScoreEntry } from '../types/game';
 import {
@@ -18,6 +21,10 @@ import {
   CustomAudioSlotMeta,
   soundEngine,
 } from '../utils/sound';
+import {
+  fetchTopLeaderboard,
+  GlobalLeaderboardEntry,
+} from '../utils/supabaseLeaderboard';
 
 interface HighScoresModalProps {
   open: boolean;
@@ -32,6 +39,31 @@ export const HighScoresModal: React.FC<HighScoresModalProps> = ({
   scores,
   onClear,
 }) => {
+  const [activeTab, setActiveTab] = useState<'global' | 'local'>('global');
+  const [globalScores, setGlobalScores] = useState<GlobalLeaderboardEntry[]>([]);
+  const [loadingGlobal, setLoadingGlobal] = useState<boolean>(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+
+  const loadGlobalScores = useCallback(async () => {
+    setLoadingGlobal(true);
+    setGlobalError(null);
+    try {
+      const data = await fetchTopLeaderboard(10);
+      setGlobalScores(data);
+    } catch {
+      setGlobalError('গ্লোবাল স্কোরবোর্ড লোড করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setLoadingGlobal(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab('global');
+      void loadGlobalScores();
+    }
+  }, [open, loadGlobalScores]);
+
   if (!open) return null;
 
   return (
@@ -45,22 +77,110 @@ export const HighScoresModal: React.FC<HighScoresModalProps> = ({
         <div className="flex items-center justify-between px-5 py-4 border-b border-amber-200 bg-amber-50/70">
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-amber-600" aria-hidden="true" />
-            <h2 id="highscores-title" className="text-lg font-bold">
-              সেরা বিক্রেতার তালিকা · High Scores
+            <h2 id="highscores-title" className="text-base sm:text-lg font-bold">
+              🏆 Top Scorers · সেরা ১০ খেলোয়াড়
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors"
+            className="p-2 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
             aria-label="Close high scores"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 max-h-[62vh] overflow-y-auto">
-          {scores.length === 0 ? (
+        {/* Tab Switcher: Global Top 10 vs Local History */}
+        <div className="px-5 pt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('global')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+              activeTab === 'global'
+                ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>গ্লোবাল সেরা ১০</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('local')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+              activeTab === 'local'
+                ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>আমার রেকর্ড ({scores.length})</span>
+          </button>
+        </div>
+
+        <div className="p-5 max-h-[58vh] overflow-y-auto">
+          {activeTab === 'global' ? (
+            loadingGlobal ? (
+              <div className="py-10 flex flex-col items-center justify-center gap-2 text-amber-900/75">
+                <Loader2 className="w-6 h-6 animate-spin text-amber-600" />
+                <p className="text-sm font-semibold">গ্লোবাল লিডারবোর্ড লোড হচ্ছে...</p>
+              </div>
+            ) : globalError ? (
+              <div className="text-center py-8 space-y-3">
+                <p className="text-sm font-semibold text-red-700">{globalError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadGlobalScores()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>আবার চেষ্টা করুন</span>
+                </button>
+              </div>
+            ) : globalScores.length === 0 ? (
+              <div className="text-center py-8 text-amber-900/75">
+                <p className="font-semibold text-base">এখনো কোনো গ্লোবাল স্কোর জমা হয়নি!</p>
+                <p className="text-sm mt-1">
+                  খেলা শেষে আপনার নাম দিয়ে প্রথম স্কোরটি সেভ করুন!
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-amber-200 text-amber-900/75 text-xs">
+                      <th className="py-2 pr-3 font-semibold">#</th>
+                      <th className="py-2 pr-3 font-semibold">খেলোয়াড়ের নাম</th>
+                      <th className="py-2 font-semibold text-right">স্কোর (৳)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100">
+                    {globalScores.map((entry, idx) => {
+                      const rankDisplay =
+                        idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}`;
+                      return (
+                        <tr
+                          key={`${entry.player_name}-${entry.score}-${idx}`}
+                          className={idx < 3 ? 'bg-amber-50/60' : 'hover:bg-amber-50/40'}
+                        >
+                          <td className="py-2.5 pr-3 font-mono tabular-nums font-bold text-amber-700">
+                            {rankDisplay}
+                          </td>
+                          <td className="py-2.5 pr-3 font-semibold text-[#1F1915]">
+                            {entry.player_name}
+                          </td>
+                          <td className="py-2.5 text-right font-mono tabular-nums font-bold text-emerald-700">
+                            ৳ {entry.score.toLocaleString()}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : scores.length === 0 ? (
             <div className="text-center py-8 text-amber-900/70">
               <p className="font-semibold text-base">এখনো কোনো রেকর্ড জমা হয়নি!</p>
               <p className="text-sm mt-1">
@@ -109,11 +229,21 @@ export const HighScoresModal: React.FC<HighScoresModalProps> = ({
         </div>
 
         <div className="flex items-center justify-between px-5 py-3.5 border-t border-amber-200 bg-amber-50/40">
-          {scores.length > 0 ? (
+          {activeTab === 'global' ? (
+            <button
+              type="button"
+              onClick={() => void loadGlobalScores()}
+              disabled={loadingGlobal}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 hover:text-amber-700 px-3 py-2 rounded-lg hover:bg-amber-100 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingGlobal ? 'animate-spin' : ''}`} />
+              <span>রিফ্রেশ · Refresh</span>
+            </button>
+          ) : scores.length > 0 ? (
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:text-red-800 px-3 py-2 rounded-lg hover:bg-red-50 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 hover:text-red-800 px-3 py-2 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               মুছুন · Clear
@@ -124,7 +254,7 @@ export const HighScoresModal: React.FC<HighScoresModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+            className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             বন্ধ করুন · Close
           </button>

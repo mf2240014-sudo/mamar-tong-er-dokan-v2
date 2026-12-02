@@ -1,5 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Check, RotateCcw, Share2, Trophy } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Loader2, RefreshCw, RotateCcw, Save, Share2, Trophy } from 'lucide-react';
+import {
+  fetchTopLeaderboard,
+  GlobalLeaderboardEntry,
+  sanitizeLeaderboardName,
+  submitLeaderboardScore,
+} from '../utils/supabaseLeaderboard';
 
 export interface GameOverNewspaperStats {
   playerName: string;
@@ -97,15 +103,75 @@ interface TongNewspaperCardProps {
   stats: GameOverNewspaperStats;
   onRestart: () => void;
   onSaveAndViewScores: () => void;
+  onScoreSubmitted?: (savedName: string) => void;
 }
 
 export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
   stats,
   onRestart,
   onSaveAndViewScores,
+  onScoreSubmitted,
 }) => {
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
+  const [nameInput, setNameInput] = useState<string>(() => {
+    const trimmed = stats.playerName.trim();
+    return trimmed && trimmed !== 'মামা' ? trimmed : '';
+  });
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [submittedEntry, setSubmittedEntry] = useState<GlobalLeaderboardEntry | null>(null);
+
+  const [leaderboard, setLeaderboard] = useState<GlobalLeaderboardEntry[]>([]);
+  const [loadingBoard, setLoadingBoard] = useState<boolean>(true);
+  const [boardError, setBoardError] = useState<string | null>(null);
+
   const edition = useMemo(() => buildNewspaperEdition(stats), [stats]);
+  const currentScore = Math.max(0, Math.round(stats.totalTaka));
+
+  const loadLeaderboard = useCallback(async () => {
+    setLoadingBoard(true);
+    setBoardError(null);
+    try {
+      const topTen = await fetchTopLeaderboard(10);
+      setLeaderboard(topTen);
+    } catch {
+      setBoardError('লিডারবোর্ড লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    } finally {
+      setLoadingBoard(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLeaderboard();
+  }, [loadLeaderboard]);
+
+  const handleSaveGlobalScore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saveState === 'saving' || saveState === 'saved') return;
+
+    const cleanName = sanitizeLeaderboardName(nameInput);
+    if (!cleanName) {
+      setSaveError('দয়া করে আপনার নাম লিখুন!');
+      return;
+    }
+
+    setSaveError(null);
+    setSaveState('saving');
+    try {
+      const saved = await submitLeaderboardScore(cleanName, currentScore);
+      setSubmittedEntry(saved);
+      setSaveState('saved');
+      onScoreSubmitted?.(saved.player_name);
+      await loadLeaderboard();
+    } catch (err) {
+      setSaveState('idle');
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'স্কোর সেভ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।'
+      );
+    }
+  };
 
   const handleShare = async () => {
     const shareText = `📰 দৈনিক টং সংবাদ (Daily Tong News)\n🔥 "${edition.headline}"\n🏪 দোকান: ${
@@ -203,9 +269,9 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
           {/* Tabular Score Strip */}
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="py-2 px-2 bg-[#EFE4C6] border border-[#1A1715]/40 rounded-lg">
-              <p className="text-[11px] font-bold text-[#1A1715]/70">মোট আয়</p>
+              <p className="text-[11px] font-bold text-[#1A1715]/70">মোট আয় (Score)</p>
               <p className="font-mono tabular-nums font-bold text-base sm:text-lg text-emerald-800">
-                ৳ {stats.totalTaka}
+                ৳ {currentScore}
               </p>
             </div>
             <div className="py-2 px-2 bg-[#EFE4C6] border border-[#1A1715]/40 rounded-lg">
@@ -220,6 +286,148 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
                 🔥 {stats.bestCombo}x
               </p>
             </div>
+          </div>
+
+          {/* Global Score Submission Box (Supabase leaderboard) */}
+          <form
+            onSubmit={handleSaveGlobalScore}
+            className="bg-[#FFF9EB] border-2 border-[#1A0F0A] rounded-xl p-3 space-y-2 shadow-[0_3px_0_#1A0F0A]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#1A1715]">
+                গ্লোবাল স্কোরবোর্ডে নাম লেখান
+              </span>
+              <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-md tabular-nums">
+                বর্তমান স্কোর: ৳ {currentScore}
+              </span>
+            </div>
+
+            <div className="flex items-stretch gap-2">
+              <input
+                type="text"
+                value={nameInput}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  if (saveError) setSaveError(null);
+                }}
+                placeholder="আপনার নাম লিখুন..."
+                maxLength={40}
+                disabled={saveState === 'saving' || saveState === 'saved'}
+                aria-label="আপনার নাম লিখুন"
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border-2 border-[#1A0F0A] text-sm font-semibold text-[#1A1715] placeholder:text-[#1A1715]/45 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:bg-stone-200 disabled:text-stone-600"
+              />
+              <button
+                type="submit"
+                disabled={saveState === 'saving' || saveState === 'saved'}
+                className={`px-3.5 py-2 rounded-lg border-2 border-[#1A0F0A] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all shrink-0 ${
+                  saveState === 'saved'
+                    ? 'bg-emerald-600 text-white cursor-default'
+                    : saveState === 'saving'
+                    ? 'bg-amber-300 text-[#1A1715] cursor-wait'
+                    : 'bg-amber-400 hover:bg-amber-300 text-[#1A0F0A] shadow-[0_2px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none cursor-pointer'
+                }`}
+              >
+                {saveState === 'saving' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : saveState === 'saved' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Saved!</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Score</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {saveError && (
+              <p className="text-[11px] font-bold text-red-700" role="alert">
+                {saveError}
+              </p>
+            )}
+            {saveState === 'saved' && (
+              <p className="text-[11px] font-bold text-emerald-800">
+                ✓ আপনার স্কোর গ্লোবাল লিডারবোর্ডে সেভ হয়েছে!
+              </p>
+            )}
+          </form>
+
+          {/* Direct Global Top 10 High Scorers List */}
+          <div className="bg-[#EFE4C6] border-2 border-[#1A0F0A] rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 border-b border-[#1A1715]/20 pb-1.5">
+              <h4 className="text-xs sm:text-sm font-bold text-[#1A1715] flex items-center gap-1.5">
+                <span>🏆 গ্লোবাল সেরা ১০ খেলোয়াড় (Top 10 High Scorers)</span>
+              </h4>
+              <button
+                type="button"
+                onClick={() => void loadLeaderboard()}
+                disabled={loadingBoard}
+                className="p-1 rounded-md hover:bg-[#1A1715]/10 text-[#1A1715]/75 transition-colors cursor-pointer disabled:opacity-50"
+                aria-label="Refresh global leaderboard"
+                title="Refresh"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingBoard ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+
+            {loadingBoard ? (
+              <div className="py-4 flex items-center justify-center gap-2 text-xs font-semibold text-[#1A1715]/75">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>গ্লোবাল স্কোর লোড হচ্ছে...</span>
+              </div>
+            ) : boardError ? (
+              <div className="py-3 text-center space-y-1.5">
+                <p className="text-xs font-semibold text-red-800">{boardError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadLeaderboard()}
+                  className="text-xs font-bold underline text-[#1A1715] cursor-pointer"
+                >
+                  আবার চেষ্টা করুন
+                </button>
+              </div>
+            ) : leaderboard.length === 0 ? (
+              <p className="py-3 text-center text-xs font-semibold text-[#1A1715]/75">
+                এখনো কোনো গ্লোবাল স্কোর নেই—আপনিই প্রথম স্কোর সেভ করুন!
+              </p>
+            ) : (
+              <ol className="space-y-1">
+                {leaderboard.map((entry, idx) => {
+                  const isMine =
+                    submittedEntry !== null &&
+                    entry.player_name === submittedEntry.player_name &&
+                    entry.score === submittedEntry.score;
+                  const rankBadge =
+                    idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+                  return (
+                    <li
+                      key={`${entry.player_name}-${entry.score}-${idx}`}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs border ${
+                        isMine
+                          ? 'bg-emerald-100 border-emerald-600 font-bold text-emerald-950'
+                          : 'bg-[#FFFDF7]/85 border-[#1A1715]/15 text-[#1A1715]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 text-center font-mono font-bold shrink-0">
+                          {rankBadge}
+                        </span>
+                        <span className="truncate font-semibold">{entry.player_name}</span>
+                      </div>
+                      <span className="font-mono tabular-nums font-bold text-emerald-800 shrink-0">
+                        ৳ {entry.score.toLocaleString()}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
 
           {/* Compact Lessons Box */}
@@ -274,7 +482,7 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
               className="py-3 px-4 rounded-xl bg-[#EFE4C6] hover:bg-[#E5D6AF] border-[2.5px] border-[#1A0F0A] shadow-[0_4px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none text-[#1A1715] font-bold text-sm sm:text-base flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               <Trophy className="w-4 h-4 text-amber-700" />
-              <span>সেরা স্কোর</span>
+              <span>Top Scorers</span>
             </button>
           </div>
         </div>
@@ -282,3 +490,4 @@ export const TongNewspaperCard: React.FC<TongNewspaperCardProps> = ({
     </div>
   );
 };
+

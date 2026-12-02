@@ -3029,8 +3029,7 @@ export default function App() {
                     onClick={() => setShowHighScores(true)}
                     className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-300 text-amber-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Trophy className="w-4 h-4" />
-                    <span>সেরা স্কোর</span>
+                    <span>🏆 Top Scorers</span>
                   </button>
                 </div>
               </div>
@@ -3140,6 +3139,10 @@ export default function App() {
             onSaveAndViewScores={() => {
               persistCurrentRun();
               setShowHighScores(true);
+            }}
+            onScoreSubmitted={(savedName) => {
+              setPlayerName(savedName);
+              savePlayerName(savedName);
             }}
           />
         )}
