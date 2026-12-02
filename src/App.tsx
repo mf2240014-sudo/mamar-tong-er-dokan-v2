@@ -678,9 +678,9 @@ export default function App() {
         phase: 'walking_in',
         stage: 1,
         walkPhase: 0,
-        blinkTimer: 2 + Math.random() * 2,
+        blinkTimer: 1.8 + Math.random() * 2.2,
         isBlinking: false,
-        talkingTimer: 12,
+        talkingTimer: 0,
         bubbleVisible: true,
         speechBn: encounter.initialSpeechBn,
         expression:
@@ -703,6 +703,8 @@ export default function App() {
         exitElapsed: 0,
         exitStartX: w.width / 2,
         screenTimeSec: 0,
+        idleSeed: Math.random() * 100,
+        lookVariant: Math.floor(Math.random() * 4),
       };
 
       w.character = char;
@@ -1046,7 +1048,7 @@ export default function App() {
               return;
             }
             char.bubbleVisible = true;
-            char.talkingTimer = 14;
+            char.talkingTimer = 0;
             soundEngine.speakDialogue(
               char.speechBn,
               () => {
@@ -1106,7 +1108,8 @@ export default function App() {
         char.scaredRun = scaredRun;
         char.speechBn = reactionBubble;
         char.bubbleVisible = true;
-        char.talkingTimer = 10;
+        // Mama is speaking this reaction line; keep customer's lips closed while listening
+        char.talkingTimer = 0;
         w.reactionAudioDone = false;
 
         w.mamaMood = mamaMood;
@@ -1216,7 +1219,7 @@ export default function App() {
           char.scaredRun = false;
           char.speechBn = enc.successReactionBn;
           char.bubbleVisible = true;
-          char.talkingTimer = 10;
+          char.talkingTimer = 0;
           w.reactionAudioDone = false;
 
           w.mamaMood = 'cheerful';
@@ -1282,7 +1285,7 @@ export default function App() {
               if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
               char.speechBn = enc.successReactionBn;
               char.bubbleVisible = true;
-              char.talkingTimer = 10;
+              char.talkingTimer = 0;
 
               soundEngine.playVoiceFile('rafi_happy', {
                 volume: 0.85,
@@ -1345,7 +1348,7 @@ export default function App() {
               if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
               char.speechBn = enc.successReactionBn;
               char.bubbleVisible = true;
-              char.talkingTimer = 10;
+              char.talkingTimer = 0;
 
               soundEngine.playVoiceFile('habib_happy', {
                 volume: 0.85,
@@ -1402,7 +1405,7 @@ export default function App() {
               if (gameStateRef.current !== 'PLAYING' || w.character !== char) return;
               char.speechBn = enc.successReactionBn;
               char.bubbleVisible = true;
-              char.talkingTimer = 10;
+              char.talkingTimer = 0;
 
               soundEngine.speakDialogue(
                 enc.successReactionBn,
@@ -1516,7 +1519,7 @@ export default function App() {
             char.popOutEyes = true;
             char.speechBn = enc.successReactionBn;
             char.bubbleVisible = true;
-            char.talkingTimer = 10;
+            char.talkingTimer = 0;
             spawnScoldPanicJuice(char.x, faceY, counterTopY, false);
 
             soundEngine.speakDialogue(
@@ -1703,7 +1706,7 @@ export default function App() {
         char.expression = 'angry';
         char.speechBn = karimAngryLine;
         char.bubbleVisible = true;
-        char.talkingTimer = 10;
+        char.talkingTimer = 0;
         w.reactionAudioDone = false;
 
         w.mamaMood = 'angry';
@@ -1768,7 +1771,7 @@ export default function App() {
           char.expression = 'puppy_eyes';
           char.speechBn = rafiSadLine;
           char.bubbleVisible = true;
-          char.talkingTimer = 10;
+          char.talkingTimer = 0;
           w.reactionAudioDone = false;
 
           w.mamaMood = 'angry';
@@ -1811,7 +1814,7 @@ export default function App() {
           char.expression = 'angry';
           char.speechBn = habibFuriousLine;
           char.bubbleVisible = true;
-          char.talkingTimer = 10;
+          char.talkingTimer = 0;
           w.reactionAudioDone = false;
 
           w.mamaMood = 'angry';
@@ -1867,7 +1870,7 @@ export default function App() {
             char.expression = 'angry';
             char.speechBn = angryCustomerLine;
             char.bubbleVisible = true;
-            char.talkingTimer = 10;
+            char.talkingTimer = 0;
 
             soundEngine.speakDialogue(
               char.speechBn,
@@ -1944,7 +1947,7 @@ export default function App() {
     setIsChadabazStage(false);
     char.speechBn = 'সময় শ্যাষ, আমি গেলাম!';
     char.bubbleVisible = true;
-    char.talkingTimer = 0.6;
+    char.talkingTimer = 0;
     char.expression = 'angry';
     char.phase = 'reacting';
     char.reactionTimer = REACTION_HOLD_SEC;
@@ -2267,7 +2270,7 @@ export default function App() {
                     char.encounter.successReactionBn ||
                     'ওরে মা গো... উহুহু... গালটা এক্কেরে ফাইট্টা গেল রে ভাই! মাফ কইরা দাও মামা, আর কোনোদিন আসমু না!';
                   char.bubbleVisible = true;
-                  char.talkingTimer = 12;
+                  char.talkingTimer = 0;
 
                   soundEngine.speakDialogue(
                     char.speechBn,

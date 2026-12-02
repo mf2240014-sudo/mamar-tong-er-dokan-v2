@@ -129,6 +129,8 @@ export interface ActiveCharacter {
   exitElapsed: number;
   exitStartX: number;
   screenTimeSec: number;
+  idleSeed: number;
+  lookVariant: number;
 }
 
 export interface SlapEffect {
