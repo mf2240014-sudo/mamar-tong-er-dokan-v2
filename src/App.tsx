@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   Volume2,
   VolumeX,
@@ -3349,6 +3350,7 @@ export default function App() {
         <LegalInfoModal mode={legalModal} onClose={() => setLegalModal(null)} />
         <OfflineIndicator />
       </div>
+      <Analytics />
     </div>
   );
 }
