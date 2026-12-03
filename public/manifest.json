@@ -11,15 +11,15 @@
   "background_color": "#1c1917",
   "icons": [
     {
-      "src": "/splash-portrait.png.jfif",
+      "src": "/pwa-192x192.png",
       "sizes": "192x192",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/splash-portrait.png.jfif",
+      "src": "/pwa-512x512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     },
     {
@@ -27,12 +27,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/download (1).jfif",
-      "sizes": "1408x768",
-      "type": "image/jpeg",
-      "purpose": "any"
     }
   ]
 }
