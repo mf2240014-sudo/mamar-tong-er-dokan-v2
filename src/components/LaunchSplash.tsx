@@ -60,16 +60,19 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
 
   return (
     <div className="absolute inset-0 z-50 flex flex-col items-center justify-between bg-[#1c1917] text-[#FFFDF7] overflow-hidden select-none">
-      {/* Full-Screen Portrait GTA-Style Artwork Background */}
+      {/* Full-Screen Portrait Home/Splash Artwork Background */}
       <img
-        src="/splash-portrait.png.jfif"
-        alt="মামার টং দোকান আর্টওয়ার্ক"
+        src="/home-bg.png?v=2"
+        alt="চা-ওয়ালা মামা আর্টওয়ার্ক"
         referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
         onError={(e) => {
           const img = e.currentTarget;
-          if (!img.dataset.fallback) {
-            img.dataset.fallback = '1';
+          if (!img.dataset.fallbackStep) {
+            img.dataset.fallbackStep = '1';
+            img.src = '/splash-portrait.png.jfif';
+          } else if (img.dataset.fallbackStep === '1') {
+            img.dataset.fallbackStep = '2';
             img.src = '/download (1).jfif';
           } else {
             img.style.display = 'none';
@@ -98,15 +101,16 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onEnterLobby }) => {
       {/* Center Hero Glowing Neon Title */}
       <div className="relative z-10 flex flex-col items-center text-center px-5">
         <h1
-          className="font-display text-4xl sm:text-5xl font-bold text-[#FFFDF7] tracking-tight leading-tight"
+          className="font-display text-5xl sm:text-6xl font-extrabold text-[#FFFDF7] tracking-tight leading-tight drop-shadow-[0_6px_14px_rgba(0,0,0,0.95)]"
           style={{
+            WebkitTextStroke: '1.5px #1A0F0A',
             textShadow:
-              '0 0 18px rgba(245, 158, 11, 0.85), 0 0 42px rgba(217, 119, 6, 0.65), 0 4px 10px rgba(0, 0, 0, 0.95)',
+              '0 0 22px rgba(251, 191, 36, 0.95), 0 0 46px rgba(217, 119, 6, 0.75), 0 5px 12px rgba(0, 0, 0, 0.98)',
           }}
         >
-          মামার টং দোকান
+          চা-ওয়ালা মামা
         </h1>
-        <div className="mt-3 h-1 w-40 rounded-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_16px_rgba(251,191,36,0.85)]" />
+        <div className="mt-3 h-1.5 w-44 rounded-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_16px_rgba(251,191,36,0.9)]" />
       </div>
 
       {/* Bottom-Center Animated Gaming Loading Bar -> TAP TO START Button */}

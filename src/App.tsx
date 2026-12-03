@@ -3606,16 +3606,19 @@ export default function App() {
         {/* UPRIGHT PORTRAIT TITLE / LOBBY SCREEN */}
         {!showSplash && gameState === 'TITLE_MENU' && (
           <div className="absolute inset-0 z-30 overflow-hidden">
-            {/* Portrait GTA-style Home Screen Artwork Background + Sleek Dark Gradient Overlay */}
+            {/* Portrait Home Screen Artwork Background + Sleek Dark Gradient Overlay */}
             <img
-              src="/splash-portrait.png.jfif"
-              alt="মামার টং দোকান আর্টওয়ার্ক"
+              src="/home-bg.png?v=2"
+              alt="চা-ওয়ালা মামা আর্টওয়ার্ক"
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
               onError={(e) => {
                 const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = '1';
+                if (!img.dataset.fallbackStep) {
+                  img.dataset.fallbackStep = '1';
+                  img.src = '/splash-portrait.png.jfif';
+                } else if (img.dataset.fallbackStep === '1') {
+                  img.dataset.fallbackStep = '2';
                   img.src = '/download (1).jfif';
                 } else {
                   img.style.display = 'none';
@@ -3676,8 +3679,8 @@ export default function App() {
                   <p className="text-[11px] font-bold text-red-700 mb-0.5">
                     ঢাকার রাস্তার এন্ডলেস সারভাইভাল কমেডি গেম · ❤️❤️❤️
                   </p>
-                  <h1 className="font-display text-2xl font-bold text-[#1F1915] leading-tight">
-                    মামার টং দোকান
+                  <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1F1915] tracking-tight leading-tight drop-shadow-[0_2px_0_rgba(251,191,36,0.65)]">
+                    চা-ওয়ালা মামা
                   </h1>
                   <p className="text-xs text-amber-900/80 font-semibold mt-1">
                     চা-সিঙ্গারা দেও, ছদ্মবেশী ধরো, ভাইরাল ব্লগার-ট্যুরিস্ট সামলাও আর চাঁদাবাজকে কড়া জবাব দাও!

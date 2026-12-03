@@ -1,13 +1,14 @@
-const CACHE_NAME = 'mamar-tong-dokan-v6';
+const CACHE_NAME = 'mamar-tong-dokan-v9';
 const CORE_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.json',
-  '/logo.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/apple-touch-icon.png',
+  '/manifest.json?v=2',
+  '/logo.png?v=2',
+  '/home-bg.png?v=2',
+  '/pwa-192x192.png?v=2',
+  '/pwa-512x512.png?v=2',
+  '/pwa-maskable-512x512.png?v=2',
+  '/apple-touch-icon.png?v=2',
   '/download (1).jfif',
   '/splash-portrait.png.jfif',
 ];
