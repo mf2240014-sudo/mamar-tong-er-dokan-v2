@@ -2,6 +2,7 @@ import { HighScoreEntry } from '../types/game';
 
 const HIGH_SCORES_KEY = 'mamar_stall_highscores_v1';
 const PLAYER_NAME_KEY = 'mamar_stall_player_name_v1';
+const PLAYER_NAME_SET_KEY = 'mamar_stall_player_name_set_v1';
 const CAREER_CASH_KEY = 'mamar_stall_career_cash_v1';
 
 export const DEFAULT_PLAYER_NAME = 'মামা';
@@ -35,20 +36,36 @@ export interface LobbyLevelInfo {
   isMaxLevel: boolean;
 }
 
-export function getSavedPlayerName(): string {
+export function hasSavedPlayerName(): boolean {
   try {
-    return localStorage.getItem(PLAYER_NAME_KEY) || DEFAULT_PLAYER_NAME;
+    const stored = (localStorage.getItem(PLAYER_NAME_KEY) || '').trim();
+    if (!stored) return false;
+    if (localStorage.getItem(PLAYER_NAME_SET_KEY) === 'true') return true;
+    return stored !== DEFAULT_PLAYER_NAME;
   } catch {
-    return DEFAULT_PLAYER_NAME;
+    return false;
   }
 }
 
-export function savePlayerName(name: string): void {
+export function getSavedPlayerName(): string {
   try {
-    localStorage.setItem(PLAYER_NAME_KEY, name.trim() || DEFAULT_PLAYER_NAME);
+    const stored = (localStorage.getItem(PLAYER_NAME_KEY) || '').trim();
+    return stored || '';
+  } catch {
+    return '';
+  }
+}
+
+export function savePlayerName(name: string): string {
+  const cleaned = name.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!cleaned) return '';
+  try {
+    localStorage.setItem(PLAYER_NAME_KEY, cleaned);
+    localStorage.setItem(PLAYER_NAME_SET_KEY, 'true');
   } catch {
     // Ignore storage errors
   }
+  return cleaned;
 }
 
 export function loadHighScores(): HighScoreEntry[] {

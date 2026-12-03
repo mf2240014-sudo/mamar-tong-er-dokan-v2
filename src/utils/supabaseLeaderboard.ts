@@ -23,6 +23,11 @@ export interface GlobalLeaderboardEntry {
   score: number;
 }
 
+export interface SubmitScoreResult extends GlobalLeaderboardEntry {
+  status: 'inserted' | 'updated' | 'kept_higher';
+  previousBest?: number;
+}
+
 const MAX_PLAYER_NAME_LENGTH = 40;
 
 export function sanitizeLeaderboardName(rawName: string): string {
@@ -33,32 +38,44 @@ export async function fetchTopLeaderboard(
   limit = 10
 ): Promise<GlobalLeaderboardEntry[]> {
   const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const fetchCount = Math.max(40, safeLimit * 4);
   const { data, error } = await supabase
     .from('leaderboard')
     .select('player_name, score')
     .order('score', { ascending: false })
-    .limit(safeLimit);
+    .limit(fetchCount);
 
   if (error) {
     throw new Error(error.message || 'Failed to load leaderboard');
   }
 
-  return (data ?? []).map((row) => ({
-    player_name:
+  // Keep highest score per unique player_name (case-insensitive)
+  const seen = new Set<string>();
+  const deduped: GlobalLeaderboardEntry[] = [];
+
+  for (const row of data ?? []) {
+    const clean =
       typeof row.player_name === 'string' && row.player_name.trim()
         ? row.player_name.trim().slice(0, MAX_PLAYER_NAME_LENGTH)
-        : 'অজানা মামা',
-    score:
+        : 'অজানা মামা';
+    const score =
       typeof row.score === 'number' && Number.isFinite(row.score)
         ? Math.max(0, Math.round(row.score))
-        : Number(row.score) || 0,
-  }));
+        : Number(row.score) || 0;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push({ player_name: clean, score });
+    if (deduped.length >= safeLimit) break;
+  }
+
+  return deduped;
 }
 
 export async function submitLeaderboardScore(
   rawName: string,
   rawScore: number
-): Promise<GlobalLeaderboardEntry> {
+): Promise<SubmitScoreResult> {
   const cleanName = sanitizeLeaderboardName(rawName);
   if (!cleanName) {
     throw new Error('দয়া করে আপনার নাম লিখুন!');
@@ -68,16 +85,59 @@ export async function submitLeaderboardScore(
     ? Math.max(0, Math.round(rawScore))
     : 0;
 
-  const { error } = await supabase
+  // Check if player already has a record in leaderboard
+  const { data: existingRows, error: selectErr } = await supabase
+    .from('leaderboard')
+    .select('player_name, score')
+    .eq('player_name', cleanName)
+    .order('score', { ascending: false })
+    .limit(1);
+
+  if (!selectErr && existingRows && existingRows.length > 0) {
+    const prevRaw = existingRows[0].score;
+    const bestExistingScore =
+      typeof prevRaw === 'number' && Number.isFinite(prevRaw)
+        ? Math.max(0, Math.round(prevRaw))
+        : Number(prevRaw) || 0;
+
+    if (safeScore <= bestExistingScore) {
+      return {
+        player_name: cleanName,
+        score: bestExistingScore,
+        status: 'kept_higher',
+        previousBest: bestExistingScore,
+      };
+    }
+
+    // Attempt in-place update when player beats their previous score
+    const { data: updatedRows, error: updateErr } = await supabase
+      .from('leaderboard')
+      .update({ score: safeScore })
+      .eq('player_name', cleanName)
+      .select('player_name, score');
+
+    if (!updateErr && updatedRows && updatedRows.length > 0) {
+      return {
+        player_name: cleanName,
+        score: safeScore,
+        status: 'updated',
+        previousBest: bestExistingScore,
+      };
+    }
+    // If RLS blocks UPDATE on anon key, fall through to INSERT so new high score is recorded
+  }
+
+  const { error: insertErr } = await supabase
     .from('leaderboard')
     .insert([{ player_name: cleanName, score: safeScore }]);
 
-  if (error) {
-    throw new Error(error.message || 'স্কোর সেভ করা যায়নি');
+  if (insertErr) {
+    throw new Error(insertErr.message || 'স্কোর সেভ করা যায়নি');
   }
 
   return {
     player_name: cleanName,
     score: safeScore,
+    status: existingRows && existingRows.length > 0 ? 'updated' : 'inserted',
   };
 }

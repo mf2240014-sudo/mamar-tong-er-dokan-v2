@@ -33,6 +33,13 @@ export interface SimpleSceneState {
   coins: FlyingCoin[];
   floatingTexts: FloatingText[];
   traffic: TrafficVehicle[];
+  timerLeftSec?: number;
+  timerMaxSec?: number;
+  isTimerActive?: boolean;
+  isRushHour?: boolean;
+  isTwistEscape?: boolean;
+  twistTimeLeft?: number;
+  twistTimeMax?: number;
 }
 
 export interface SceneRenderResult {
@@ -113,6 +120,7 @@ export interface PortraitSceneMetrics {
   roadY: number;
   sidewalkY: number;
   counterTopY: number;
+  frontLipY: number;
   roofTopY: number;
   roofBottomY: number;
   charScale: number;
@@ -122,24 +130,28 @@ export interface PortraitSceneMetrics {
 
 export function getPortraitSceneMetrics(width: number, height: number): PortraitSceneMetrics {
   const isCompact = width < 430;
-  const bottomReservePx = 140;
-  const roadY = Math.round(height * 0.21);
-  const sidewalkY = Math.round(height * 0.35);
-  const roofTopY = 54;
-  const roofBottomY = 88;
+  const bottomReservePx = Math.max(164, Math.round(height * 0.36));
+  const roadY = Math.round(height * 0.27);
+  const sidewalkY = Math.round(height * 0.39);
+  const roofTopY = 50;
+  const roofBottomY = 82;
+  const tableDepth = isCompact ? 56 : 62;
   const counterTopY = Math.max(
-    Math.round(height * 0.52),
-    Math.min(Math.round(height * 0.59), height - 224)
+    Math.round(height * 0.51),
+    Math.min(Math.round(height * 0.54), height - 246)
   );
-  const maxByHeight = Math.max(1.35, (counterTopY - (roofBottomY + 118)) / 106);
-  const maxByWidth = Math.max(1.35, width / 215);
-  const charScale = Math.min(2.15, Math.max(1.38, Math.min(maxByHeight, maxByWidth)));
+  const frontLipY = counterTopY + tableDepth;
+  const bubbleZoneReserve = height < 700 ? 148 : 166;
+  const maxByHeight = Math.max(1.18, (counterTopY - (roofBottomY + bubbleZoneReserve)) / 115);
+  const maxByWidth = Math.max(1.22, width / 230);
+  const charScale = Math.min(1.95, Math.max(1.18, Math.min(maxByHeight, maxByWidth)));
   const faceY = counterTopY + 10 - 82 * charScale;
   return {
     isCompact,
     roadY,
     sidewalkY,
     counterTopY,
+    frontLipY,
     roofTopY,
     roofBottomY,
     charScale,
@@ -154,8 +166,17 @@ export function renderFaceToFaceScene(
 ): SceneRenderResult {
   const { width, height, timeSec: t } = state;
   const metrics = getPortraitSceneMetrics(width, height);
-  const { isCompact, roadY, sidewalkY, counterTopY, roofTopY, roofBottomY, charScale, bottomReservePx } =
-    metrics;
+  const {
+    isCompact,
+    roadY,
+    sidewalkY,
+    counterTopY,
+    frontLipY,
+    roofTopY,
+    roofBottomY,
+    charScale,
+    bottomReservePx,
+  } = metrics;
   let result: SceneRenderResult = { bubbleRect: null, replayBtnRect: null };
 
   const stallW = Math.min(468, width - 12);
@@ -168,118 +189,21 @@ export function renderFaceToFaceScene(
     ctx.translate(Math.sin(t * 76) * amp, Math.cos(t * 62) * amp * 0.7);
   }
 
-  // 1. Evening Dhaka Sky Gradient (Warm Vivid Twilight)
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, roadY + 24);
-  skyGrad.addColorStop(0, '#171130');
-  skyGrad.addColorStop(0.55, '#41234E');
-  skyGrad.addColorStop(1, '#CC683C');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(-24, -24, width + 48, height + 48);
-
-  // Twinkling Stars & Crescent Moon
-  ctx.fillStyle = '#FEF3C7';
-  for (let i = 0; i < 20; i++) {
-    const sx = (i * 193 + 37) % Math.max(100, width);
-    const sy = (i * 83 + 22) % Math.max(60, roadY * 0.65);
-    ctx.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(t * 1.4 + i));
-    ctx.beginPath();
-    ctx.arc(sx, sy, (i % 2) + 1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  const moonX = width * 0.87;
-  const moonY = Math.max(76, roadY * 0.38);
-  ctx.fillStyle = '#FDE68A';
-  ctx.beginPath();
-  ctx.arc(moonX, moonY, 17, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#2A1A3E';
-  ctx.beginPath();
-  ctx.arc(moonX + 6, moonY - 4, 14, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 2. Old Dhaka Skyline Buildings with Arched Windows
-  const buildingCount = Math.ceil(width / 96) + 1;
-  for (let i = 0; i < buildingCount; i++) {
-    const bx = i * 96 - 10;
-    const bh = 58 + ((i * 47) % 82);
-    const by = roadY - bh;
-    ctx.fillStyle = i % 2 === 0 ? '#231938' : '#2C1F42';
-    ctx.fillRect(bx, by, 94, bh + 12);
-
-    if (i % 3 === 1) {
-      ctx.fillStyle = '#342350';
-      ctx.beginPath();
-      ctx.arc(bx + 47, by, 18, Math.PI, 0);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#FBBF24';
-    for (let wy = by + 14; wy < roadY - 14; wy += 18) {
-      for (let wx = bx + 12; wx < bx + 80; wx += 22) {
-        if ((wx + wy + i) % 5 !== 0) {
-          ctx.globalAlpha = 0.52;
-          ctx.beginPath();
-          ctx.arc(wx + 4.5, wy + 4, 4.5, Math.PI, 0);
-          ctx.rect(wx, wy + 4, 9, 7);
-          ctx.fill();
-        }
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // 3. Asphalt Road & Glowing Street Lamps
-  const roadGrad = ctx.createLinearGradient(0, roadY, 0, sidewalkY);
-  roadGrad.addColorStop(0, '#272434');
-  roadGrad.addColorStop(1, '#1E1B29');
-  ctx.fillStyle = roadGrad;
-  ctx.fillRect(0, roadY, width, sidewalkY - roadY + 12);
-
-  ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([22, 18]);
-  ctx.beginPath();
-  ctx.moveTo(0, roadY + (sidewalkY - roadY) * 0.52);
-  ctx.lineTo(width, roadY + (sidewalkY - roadY) * 0.52);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  [width * 0.16, width * 0.52, width * 0.86].forEach((lx) => {
-    const postTop = roadY - 58;
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(lx, roadY + 4);
-    ctx.lineTo(lx, postTop);
-    ctx.lineTo(lx + 14, postTop + 4);
-    ctx.stroke();
-
-    const glow = ctx.createRadialGradient(lx + 14, postTop + 6, 2, lx + 14, postTop + 6, 62);
-    glow.addColorStop(0, 'rgba(251, 191, 36, 0.72)');
-    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(lx + 14, postTop + 6, 62, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#FEF08A';
-    ctx.beginPath();
-    ctx.arc(lx + 14, postTop + 6, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  });
+  // 1-3. Dhaka Mohammadpur Night Alley Background (Tall Apartments, Windows, Balconies, Utility Poles, Wires, Warm Street Lights)
+  drawMohammadpurAlleyBackground(ctx, width, height, roadY, sidewalkY, t);
 
   // 4. Passing Colorful Dhaka Rickshaws & CNGs
   state.traffic.forEach((v) => drawTrafficVehicle(ctx, v));
 
-  // 5. Sidewalk / Stall Interior Warmth
-  ctx.fillStyle = '#473D4A';
+  // 5. Sidewalk & Wooden Stall Frame + Warm Ambient Tea-Stall Glow
+  ctx.fillStyle = '#3E3342';
   ctx.fillRect(0, sidewalkY, width, counterTopY - sidewalkY + 14);
   ctx.fillStyle = '#6B5E6E';
-  ctx.fillRect(0, sidewalkY, width, 6);
+  ctx.fillRect(0, sidewalkY, width, 5);
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.10)';
+  ctx.fillRect(0, sidewalkY + 5, width, 10);
 
-  // Wooden Stall Posts & Warm Ambient Stall Glow
+  // Wooden Stall Side Posts
   ctx.fillStyle = '#5C2D14';
   ctx.strokeStyle = '#1A0F0A';
   ctx.lineWidth = 2.5;
@@ -288,36 +212,22 @@ export function renderFaceToFaceScene(
   ctx.fillRect(stallRight - 22, roofBottomY - 6, 14, counterTopY - roofBottomY + 12);
   ctx.strokeRect(stallRight - 22, roofBottomY - 6, 14, counterTopY - roofBottomY + 12);
 
+  // Warm tungsten hanging bulb glow inside the stall
   const warmGlow = ctx.createRadialGradient(
     width / 2,
-    roofBottomY + 60,
-    25,
+    roofBottomY + 58,
+    24,
     width / 2,
-    counterTopY - 30,
-    stallW * 0.55
+    counterTopY - 24,
+    stallW * 0.56
   );
-  warmGlow.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+  warmGlow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
   warmGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
   ctx.fillStyle = warmGlow;
   ctx.fillRect(stallLeft, roofBottomY, stallW, counterTopY - roofBottomY);
 
-  // Hanging Bananas on Left Post
-  ctx.save();
-  ctx.translate(stallLeft + 44, roofBottomY + 14);
-  ctx.rotate(Math.sin(t * 1.6) * 0.04);
-  for (let b = 0; b < 4; b++) {
-    ctx.fillStyle = b % 2 === 0 ? '#FACC15' : '#EAB308';
-    ctx.strokeStyle = '#1A0F0A';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(-6 + b * 4, 15, 4.5, 14, 0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Biscuit Glass Jar on Right Shelf
-  drawShelfBiscuitJar(ctx, stallRight - 56, roofBottomY + 34);
+  // 5b. Wooden Rack Directly Below Signboard: Biscuit Jars, Bread Loaves, Chanachur Jars, Hanging Chips & Ripe Yellow Bananas
+  drawStallUpperRack(ctx, stallLeft, stallRight, roofBottomY, isCompact, t);
 
   // 6. Tin Roof, Signboard & Glowing Fairy Lights
   drawTinRoofAndLights(ctx, stallLeft, stallRight, roofTopY, roofBottomY, isCompact, t);
@@ -332,8 +242,16 @@ export function renderFaceToFaceScene(
     drawBigPoliceOfficer(ctx, state.policeOfficer, counterTopY + 10, charScale * 0.94, t);
   }
 
-  // 8. Clean Wooden Stall Counter + Atmospheric Props (Kettle & Singara Plate)
-  drawCleanCounter(ctx, width, height, counterTopY, isCompact, t);
+  // 8. Rich Wooden Stall Counter + Glass Tea Cups, Sugar/Condensed Milk, Biscuit & Chanachur Jars, Center Serving Tray
+  drawCleanCounter(
+    ctx,
+    width,
+    height,
+    counterTopY,
+    isCompact,
+    t,
+    state.character?.showFoodProp ?? null
+  );
 
   // 9. Particles (Kettle Steam)
   state.particles.forEach((p) => {
@@ -346,33 +264,65 @@ export function renderFaceToFaceScene(
     ctx.restore();
   });
 
-  // 10. Giant Comic Speech Bubble at Top of Stall (Upper-Middle Customer Dialogue)
+  // 10. Giant Comic Speech Bubble Placed Cleanly Below the Wooden Rack
   if (
     state.character &&
     state.character.bubbleVisible &&
     (state.character.phase === 'walking_in' ||
       state.character.phase === 'interacting' ||
-      state.character.phase === 'reacting')
+      state.character.phase === 'reacting' ||
+      state.character.phase === 'twist_escape')
   ) {
+    const bubbleTopOffset = height < 700 ? 33 : 42;
     result = drawTopComicBubble(
       ctx,
       state.character,
       width,
-      roofBottomY + 12,
+      roofBottomY + bubbleTopOffset,
       isCompact,
       t
     );
   }
 
-  // 11. Dynamic Mama Reaction Bubble (Lower-Middle Tea Stall Counter Zone, above thumb buttons)
-  let mamaBottomY = counterTopY + 42;
+  // 10b. Character Overhead Timer Bar (Directly above customer/leader's head, clear of bubble)
+  if (
+    state.character &&
+    (state.isTwistEscape ||
+      (state.isTimerActive && state.character.phase === 'interacting'))
+  ) {
+    const isTwist = Boolean(state.isTwistEscape);
+    const maxSec = isTwist ? state.twistTimeMax ?? 2.0 : state.timerMaxSec ?? 6.0;
+    const leftSec = isTwist ? state.twistTimeLeft ?? 0 : state.timerLeftSec ?? maxSec;
+    const bubbleBottomY = result.bubbleRect
+      ? result.bubbleRect.y + result.bubbleRect.h + 4
+      : roofBottomY + 46;
+    drawCharacterOverheadTimer(
+      ctx,
+      state.character,
+      width,
+      counterTopY + 10,
+      charScale,
+      bubbleBottomY,
+      leftSec,
+      maxSec,
+      isTwist,
+      t
+    );
+  }
+
+  // 10c. Prominent "RUSH HOUR!" Canvas Badge when score >= 1,000
+  if (state.isRushHour) {
+    drawRushHourBanner(ctx, width, roofTopY, isCompact, t);
+  }
+
+  // 11. Dynamic Mama Reaction Bubble (Centered cleanly inside the wooden counter apron when buttons are hidden)
+  let mamaBottomY = frontLipY + 18;
   if (state.mamaShoutText) {
     mamaBottomY = drawMamaShoutBanner(
       ctx,
       width,
       height,
-      counterTopY,
-      bottomReservePx,
+      frontLipY,
       state.mamaShoutText,
       state.mamaMood,
       isCompact,
@@ -380,15 +330,17 @@ export function renderFaceToFaceScene(
     );
   }
 
-  // 12. Moral Tip Banner (Educational Takeaway — cleanly visible without overlapping Mama or thumb buttons)
+  // 12. Moral Tip Banner (Shown inside apron below Mama shout, or cleanly above apron when buttons are active)
   if (state.moralToastText) {
     drawMoralBanner(
       ctx,
       width,
       height,
       counterTopY,
+      frontLipY,
       bottomReservePx,
-      state.mamaShoutText ? mamaBottomY + 6 : counterTopY + 44,
+      state.mamaShoutText ? mamaBottomY + 8 : frontLipY + 10,
+      Boolean(state.isTimerActive && !state.mamaShoutText),
       state.moralToastText,
       isCompact
     );
@@ -457,23 +409,668 @@ export function renderFaceToFaceScene(
   return result;
 }
 
-function drawShelfBiscuitJar(ctx: CanvasRenderingContext2D, x: number, y: number) {
+function drawMohammadpurAlleyBackground(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  roadY: number,
+  sidewalkY: number,
+  t: number
+) {
+  // 1. Evening / Night Dhaka Sky Gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, roadY + 28);
+  skyGrad.addColorStop(0, '#130D28');
+  skyGrad.addColorStop(0.55, '#351D4A');
+  skyGrad.addColorStop(1, '#8C3F3E');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(-24, -24, width + 48, height + 48);
+
+  // Twinkling Stars
+  ctx.fillStyle = '#FEF3C7';
+  for (let i = 0; i < 24; i++) {
+    const sx = (i * 193 + 37) % Math.max(100, width);
+    const sy = (i * 71 + 18) % Math.max(60, roadY * 0.56);
+    ctx.globalAlpha = 0.3 + 0.55 * Math.abs(Math.sin(t * 1.4 + i));
+    ctx.beginPath();
+    ctx.arc(sx, sy, (i % 2) + 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Crescent Moon with Soft Warm Halo
+  const moonX = width * 0.86;
+  const moonY = Math.max(54, roadY * 0.3);
+  const moonHalo = ctx.createRadialGradient(moonX, moonY, 4, moonX, moonY, 36);
+  moonHalo.addColorStop(0, 'rgba(253, 230, 138, 0.35)');
+  moonHalo.addColorStop(1, 'rgba(253, 230, 138, 0)');
+  ctx.fillStyle = moonHalo;
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 36, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#24153A';
+  ctx.beginPath();
+  ctx.arc(moonX + 5.5, moonY - 3.5, 12.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Distant Skyline Silhouettes (Deep Background Multi-Story Apartments)
+  const bgStep = 76;
+  const bgCount = Math.ceil(width / bgStep) + 1;
+  for (let i = 0; i < bgCount; i++) {
+    const bx = i * bgStep - 12;
+    const bh = 115 + ((i * 53) % 72);
+    const by = roadY - bh;
+    ctx.fillStyle = i % 2 === 0 ? '#1C1433' : '#23193D';
+    ctx.fillRect(bx, by, bgStep + 4, bh + 8);
+
+    // Rooftop mobile mast / water tank silhouette
+    if (i % 2 === 0) {
+      ctx.fillStyle = '#150E26';
+      ctx.fillRect(bx + 18, by - 11, 14, 11);
+      ctx.strokeStyle = '#31234F';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx + 54, by);
+      ctx.lineTo(bx + 54, by - 18);
+      ctx.stroke();
+      ctx.fillStyle = Math.sin(t * 3 + i) > 0 ? '#EF4444' : '#7F1D1D';
+      ctx.beginPath();
+      ctx.arc(bx + 54, by - 19, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 3. Foreground Dhaka Mohammadpur Alley Buildings (Tall Flats, Balconies, Lit Windows & Grilles)
+  const buildingWidths = [88, 96, 84, 98, 90, 92];
+  const buildingPalettes = ['#34213E', '#2A1D3D', '#3B253A', '#2E2142', '#37243D'];
+  let curX = -10;
+  let bIdx = 0;
+  while (curX < width + 10) {
+    const bw = buildingWidths[bIdx % buildingWidths.length];
+    const bh = 104 + ((bIdx * 43 + 19) % 68);
+    const by = roadY - bh;
+    const bodyCol = buildingPalettes[bIdx % buildingPalettes.length];
+
+    ctx.fillStyle = bodyCol;
+    ctx.strokeStyle = '#140C24';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(curX, by, bw, bh + 10);
+    ctx.strokeRect(curX, by, bw, bh + 10);
+
+    // Concrete rooftop parapet & Dhaka blue/black rooftop water tank
+    ctx.fillStyle = '#4A3356';
+    ctx.fillRect(curX - 2, by - 4, bw + 4, 6);
+    if (bIdx % 2 === 1) {
+      // Blue rooftop water tank on small pillars
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(curX + 16, by - 10, 3, 6);
+      ctx.fillRect(curX + 27, by - 10, 3, 6);
+      ctx.fillStyle = '#0284C7';
+      drawRoundedRect(ctx, curX + 13, by - 22, 20, 13, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    } else {
+      // TV / Dish antenna silhouette
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(curX + bw - 22, by - 4);
+      ctx.lineTo(curX + bw - 22, by - 16);
+      ctx.moveTo(curX + bw - 28, by - 14);
+      ctx.lineTo(curX + bw - 16, by - 18);
+      ctx.stroke();
+    }
+
+    // Multi-floor lit windows & grilled balconies
+    let floorIdx = 0;
+    for (let wy = by + 12; wy < roadY - 26; wy += 24) {
+      // Balcony slab & iron grille bars on alternate floors
+      if ((floorIdx + bIdx) % 2 === 1) {
+        ctx.fillStyle = '#201531';
+        ctx.fillRect(curX + 8, wy + 12, bw - 16, 4);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+        ctx.fillRect(curX + 10, wy + 2, bw - 20, 10);
+        ctx.strokeStyle = '#160E24';
+        ctx.lineWidth = 1.1;
+        for (let gx = curX + 12; gx <= curX + bw - 12; gx += 7) {
+          ctx.beginPath();
+          ctx.moveTo(gx, wy + 3);
+          ctx.lineTo(gx, wy + 12);
+          ctx.stroke();
+        }
+      }
+
+      for (let wx = curX + 10; wx < curX + bw - 18; wx += 22) {
+        const hash = (wx * 7 + wy * 3 + bIdx * 11) % 10;
+        if (hash < 6) {
+          // Warm lit apartment window
+          ctx.fillStyle = hash % 2 === 0 ? '#FBBF24' : '#FDE68A';
+          ctx.globalAlpha = 0.72;
+          ctx.fillRect(wx, wy, 12, 11);
+          ctx.globalAlpha = 1;
+          // Window grille crossbars
+          ctx.strokeStyle = '#1E1433';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(wx, wy, 12, 11);
+          ctx.beginPath();
+          ctx.moveTo(wx + 6, wy);
+          ctx.lineTo(wx + 6, wy + 11);
+          ctx.moveTo(wx, wy + 5.5);
+          ctx.lineTo(wx + 12, wy + 5.5);
+          ctx.stroke();
+        } else if (hash === 7) {
+          // Cool fluorescent room glow
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+          ctx.fillRect(wx, wy, 12, 11);
+          ctx.strokeStyle = '#1E1433';
+          ctx.lineWidth = 1.1;
+          ctx.strokeRect(wx, wy, 12, 11);
+        } else {
+          // Dark unlit window
+          ctx.fillStyle = '#160F26';
+          ctx.fillRect(wx, wy, 12, 11);
+        }
+      }
+      floorIdx++;
+    }
+
+    // Ground-floor alley shop shutters / doorways
+    ctx.fillStyle = '#1D1829';
+    ctx.fillRect(curX + 8, roadY - 20, bw - 16, 20);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 1;
+    for (let sy = roadY - 16; sy < roadY; sy += 4) {
+      ctx.beginPath();
+      ctx.moveTo(curX + 9, sy);
+      ctx.lineTo(curX + bw - 9, sy);
+      ctx.stroke();
+    }
+
+    curX += bw - 2;
+    bIdx++;
+  }
+
+  // 4. Electric Utility Poles (বৈদ্যুতিক খুঁটি) & Tangled Overhead Wires (তার)
+  const poleXs = [width * 0.11, width * 0.56, width * 0.91];
+  const poleTops = poleXs.map((_, idx) => roadY - (idx === 1 ? 142 : 130));
+
+  // Overhead drooping wires connecting across poles & to edge buildings
   ctx.save();
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
-  ctx.strokeStyle = '#1A0F0A';
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, x - 16, y - 16, 32, 34, 7);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#059669';
-  drawRoundedRect(ctx, x - 13, y - 22, 26, 6, 3);
-  ctx.fill();
-  ctx.stroke();
-  for (let b = 0; b < 3; b++) {
-    ctx.fillStyle = '#FACC15';
-    ctx.fillRect(x - 10, y + 6 - b * 7, 20, 4.5);
+  ctx.strokeStyle = '#0F0A1A';
+  for (let s = 0; s < 3; s++) {
+    const wireOffY = s * 7;
+    ctx.lineWidth = s === 0 ? 1.8 : 1.3;
+    // Left offscreen to pole 0
+    ctx.beginPath();
+    ctx.moveTo(-10, poleTops[0] + 10 + wireOffY);
+    ctx.quadraticCurveTo(poleXs[0] * 0.45, poleTops[0] + 24 + wireOffY * 1.4, poleXs[0], poleTops[0] + 6 + wireOffY);
+    ctx.stroke();
+
+    // Pole 0 to Pole 1
+    ctx.beginPath();
+    ctx.moveTo(poleXs[0], poleTops[0] + 6 + wireOffY);
+    ctx.quadraticCurveTo(
+      (poleXs[0] + poleXs[1]) * 0.5,
+      Math.max(poleTops[0], poleTops[1]) + 26 + wireOffY * 1.3,
+      poleXs[1],
+      poleTops[1] + 6 + wireOffY
+    );
+    ctx.stroke();
+
+    // Pole 1 to Pole 2
+    ctx.beginPath();
+    ctx.moveTo(poleXs[1], poleTops[1] + 6 + wireOffY);
+    ctx.quadraticCurveTo(
+      (poleXs[1] + poleXs[2]) * 0.5,
+      Math.max(poleTops[1], poleTops[2]) + 24 + wireOffY * 1.2,
+      poleXs[2],
+      poleTops[2] + 6 + wireOffY
+    );
+    ctx.stroke();
+
+    // Pole 2 to right offscreen
+    ctx.beginPath();
+    ctx.moveTo(poleXs[2], poleTops[2] + 6 + wireOffY);
+    ctx.quadraticCurveTo(poleXs[2] + 30, poleTops[2] + 18 + wireOffY, width + 12, poleTops[2] + 8 + wireOffY);
+    ctx.stroke();
   }
   ctx.restore();
+
+  // Draw utility poles + crossarms + transformer + tangled Dhaka cable loops
+  poleXs.forEach((px, idx) => {
+    const pTop = poleTops[idx];
+    // Concrete/steel pole shaft
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(px - 3.5, pTop, 7, roadY - pTop + 6);
+    ctx.strokeRect(px - 3.5, pTop, 7, roadY - pTop + 6);
+
+    // Steel crossarms & white ceramic insulators
+    [pTop + 5, pTop + 16].forEach((armY) => {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(px - 15, armY, 30, 3.5);
+      [-12, 0, 12].forEach((ix) => {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fillRect(px + ix - 1.5, armY - 3, 3, 3.5);
+      });
+    });
+
+    // Classic Dhaka tangled black cable loop beside pole
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(px + 6, pTop + 28, 6.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cylindrical pole transformer on middle pole
+    if (idx === 1) {
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.5;
+      drawRoundedRect(ctx, px - 10, pTop + 34, 20, 22, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(px - 4, pTop + 42, 8, 5);
+    }
+  });
+
+  // 5. Asphalt Alley Road & Warm Glowing Street Lights (Warm Street Lights)
+  const roadGrad = ctx.createLinearGradient(0, roadY, 0, sidewalkY);
+  roadGrad.addColorStop(0, '#272434');
+  roadGrad.addColorStop(1, '#1C1927');
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(0, roadY, width, sidewalkY - roadY + 12);
+
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.36)';
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([22, 18]);
+  ctx.beginPath();
+  ctx.moveTo(0, roadY + (sidewalkY - roadY) * 0.52);
+  ctx.lineTo(width, roadY + (sidewalkY - roadY) * 0.52);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Warm Street Lights casting amber cones & road puddles
+  [width * 0.14, width * 0.51, width * 0.87].forEach((lx, idx) => {
+    const postTop = roadY - 78;
+    const bulbX = lx + (idx === 2 ? -14 : 15);
+    const bulbY = postTop + 6;
+
+    // Curved gooseneck lamp post
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(lx, roadY + 4);
+    ctx.lineTo(lx, postTop + 6);
+    ctx.quadraticCurveTo(lx, postTop, bulbX, bulbY);
+    ctx.stroke();
+
+    // Soft downward volumetric warm light cone onto alley & road
+    const coneGrad = ctx.createLinearGradient(bulbX, bulbY, bulbX, sidewalkY);
+    coneGrad.addColorStop(0, 'rgba(253, 224, 71, 0.24)');
+    coneGrad.addColorStop(0.65, 'rgba(251, 146, 60, 0.10)');
+    coneGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = coneGrad;
+    ctx.beginPath();
+    ctx.moveTo(bulbX - 6, bulbY + 2);
+    ctx.lineTo(bulbX + 6, bulbY + 2);
+    ctx.lineTo(bulbX + 54, sidewalkY);
+    ctx.lineTo(bulbX - 54, sidewalkY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm sodium street light halo
+    const glow = ctx.createRadialGradient(bulbX, bulbY, 2, bulbX, bulbY, 68);
+    glow.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    glow.addColorStop(0.35, 'rgba(251, 191, 36, 0.36)');
+    glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bulbX, bulbY, 68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lamp hood + glowing bulb
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.ellipse(bulbX, bulbY - 2, 7, 3, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#FEF9C3';
+    ctx.beginPath();
+    ctx.arc(bulbX, bulbY + 1, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle warm light puddle on asphalt road
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.11)';
+    ctx.beginPath();
+    ctx.ellipse(bulbX, roadY + (sidewalkY - roadY) * 0.45, 36, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawShelfSnackJar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'biscuits' | 'chanachur' | 'cookies',
+  lidColor: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Clear jar body
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.46)';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.7;
+  drawRoundedRect(ctx, -11, -22, 22, 22, 4.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Clip interior contents
+  ctx.save();
+  drawRoundedRect(ctx, -9.5, -20, 19, 18.5, 3.5);
+  ctx.clip();
+
+  if (kind === 'biscuits') {
+    const cols = ['#F472B6', '#FBBF24', '#92400E', '#FB7185', '#D97706'];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) {
+        ctx.fillStyle = cols[(r * 2 + c) % cols.length];
+        ctx.strokeStyle = '#451A03';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(-4.2 + c * 8.4, -5 - r * 5.8, 4.4, 2.7, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  } else if (kind === 'chanachur') {
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(-10, -16, 20, 16);
+    const bits = [
+      { x: -5, y: -12, c: '#FDE047' },
+      { x: 3, y: -13, c: '#EF4444' },
+      { x: -1, y: -8, c: '#FEF3C7' },
+      { x: 5, y: -7, c: '#22C55E' },
+      { x: -6, y: -4, c: '#EF4444' },
+      { x: 2, y: -3, c: '#FDE047' },
+    ];
+    bits.forEach((b) => {
+      ctx.fillStyle = b.c;
+      ctx.fillRect(b.x - 1.8, b.y - 1.2, 3.6, 2.4);
+    });
+  } else {
+    // Golden round cookies / toast biscuits
+    for (let r = 0; r < 3; r++) {
+      ctx.fillStyle = r % 2 === 0 ? '#F59E0B' : '#FDE047';
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 0.8;
+      drawRoundedRect(ctx, -7, -6 - r * 5, 14, 3.8, 1.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Screw lid
+  ctx.fillStyle = lidColor;
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.6;
+  drawRoundedRect(ctx, -9.5, -26, 19, 4.5, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glass shine
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-7, -18);
+  ctx.lineTo(-7, -4);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawShelfBreadLoaf(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Poly-pack clear sleeve
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.42)';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.6;
+  drawRoundedRect(ctx, -15, -20, 30, 20, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Golden baked bread loaf dome inside
+  ctx.fillStyle = '#FEF3C7';
+  ctx.strokeStyle = '#92400E';
+  ctx.lineWidth = 1.2;
+  drawRoundedRect(ctx, -12, -16, 24, 15, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Toasted brown top crust
+  ctx.fillStyle = '#B45309';
+  drawRoundedRect(ctx, -12, -17, 24, 5.5, 3.5);
+  ctx.fill();
+
+  // Sliced bread lines
+  ctx.strokeStyle = 'rgba(146, 64, 14, 0.45)';
+  ctx.lineWidth = 1;
+  [-6, 0, 6].forEach((sx) => {
+    ctx.beginPath();
+    ctx.moveTo(sx, -13);
+    ctx.lineTo(sx, -2);
+    ctx.stroke();
+  });
+
+  // Classic red Dhaka bakery label band
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(-10, -10, 20, 5);
+  ctx.fillStyle = '#FEF08A';
+  ctx.fillRect(-6, -8.5, 12, 2);
+
+  // Poly bag twist tie on side
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(14, -12, 3, 4);
+
+  ctx.restore();
+}
+
+function drawHangingChipsStrip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  topY: number,
+  packetCount: number,
+  t: number
+) {
+  ctx.save();
+  ctx.translate(x, topY);
+  ctx.rotate(Math.sin(t * 1.9 + x * 0.05) * 0.03);
+
+  const colors = [
+    { body: '#EF4444', band: '#FACC15' },
+    { body: '#22C55E', band: '#FEF08A' },
+    { body: '#0EA5E9', band: '#F97316' },
+  ];
+
+  // Vertical hanging plastic strip
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, packetCount * 19 + 4);
+  ctx.stroke();
+
+  for (let i = 0; i < packetCount; i++) {
+    const py = 12 + i * 20;
+    const pal = colors[i % colors.length];
+
+    // Puffed chips packet
+    ctx.fillStyle = pal.body;
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 1.6;
+    drawRoundedRect(ctx, -10, py - 9, 20, 18, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Diagonal bright stripe + circular chip emblem
+    ctx.fillStyle = pal.band;
+    ctx.fillRect(-8.5, py - 2.5, 17, 5);
+    ctx.fillStyle = '#FFFDF7';
+    ctx.beginPath();
+    ctx.arc(0, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Foil crimp highlights top & bottom
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-8, py - 7);
+    ctx.lineTo(8, py - 7);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawHangingBananaBunch(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  topY: number,
+  t: number
+) {
+  ctx.save();
+  ctx.translate(x, topY);
+  ctx.rotate(Math.sin(t * 1.6) * 0.045);
+
+  // Jute rope & green stalk crown
+  ctx.strokeStyle = '#D97706';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -4);
+  ctx.lineTo(0, 7);
+  ctx.stroke();
+
+  ctx.fillStyle = '#65A30D';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.5;
+  drawRoundedRect(ctx, -8, 5, 16, 6, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cluster of 5 plump ripe yellow bananas
+  const bananas = [
+    { dx: -8, rot: 0.34, len: 14, col: '#EAB308' },
+    { dx: -4, rot: 0.18, len: 15.5, col: '#FACC15' },
+    { dx: 0, rot: 0.04, len: 16, col: '#FDE047' },
+    { dx: 4.5, rot: -0.1, len: 15.5, col: '#FACC15' },
+    { dx: 8.5, rot: -0.24, len: 14, col: '#EAB308' },
+  ];
+  bananas.forEach((b) => {
+    ctx.save();
+    ctx.translate(b.dx, 10);
+    ctx.rotate(b.rot);
+    ctx.fillStyle = b.col;
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, b.len * 0.65, 4.1, b.len * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Dark ripe tip
+    ctx.fillStyle = '#713F12';
+    ctx.beginPath();
+    ctx.arc(0, b.len * 1.32, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function drawStallUpperRack(
+  ctx: CanvasRenderingContext2D,
+  stallLeft: number,
+  stallRight: number,
+  roofBottomY: number,
+  isCompact: boolean,
+  t: number
+) {
+  const stallW = stallRight - stallLeft;
+  const plankY = roofBottomY + 34;
+
+  // Back wooden support rail & angled brackets
+  ctx.save();
+  ctx.fillStyle = '#5C2D14';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.8;
+  ctx.fillRect(stallLeft + 18, roofBottomY + 7, stallW - 36, 4.5);
+  ctx.strokeRect(stallLeft + 18, roofBottomY + 7, stallW - 36, 4.5);
+
+  // Main horizontal wooden display shelf plank directly under signboard
+  const shelfGrad = ctx.createLinearGradient(0, plankY, 0, plankY + 8);
+  shelfGrad.addColorStop(0, '#B45309');
+  shelfGrad.addColorStop(0.55, '#8F481E');
+  shelfGrad.addColorStop(1, '#5C2D14');
+  ctx.fillStyle = shelfGrad;
+  ctx.fillRect(stallLeft + 16, plankY, stallW - 32, 7.5);
+  ctx.strokeRect(stallLeft + 16, plankY, stallW - 32, 7.5);
+
+  // Wooden shelf support brackets
+  [stallLeft + 34, stallLeft + stallW * 0.34, stallRight - stallW * 0.34, stallRight - 34].forEach(
+    (bx) => {
+      ctx.fillStyle = '#451A03';
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, plankY + 7.5);
+      ctx.lineTo(bx + 4, plankY + 7.5);
+      ctx.lineTo(bx, plankY + 16);
+      ctx.closePath();
+      ctx.fill();
+    }
+  );
+  ctx.restore();
+
+  // Row of items arranged cleanly across the wooden rack:
+  // 1. Hanging bunch of ripe yellow bananas on left post corner
+  drawHangingBananaBunch(ctx, stallLeft + 31, roofBottomY + 11, t);
+
+  // 2. Hanging chips strip on inner-left & right-wing
+  const chipCount = isCompact ? 2 : 3;
+  drawHangingChipsStrip(ctx, stallRight - 30, roofBottomY + 10, chipCount, t);
+  if (!isCompact) {
+    drawHangingChipsStrip(ctx, stallRight - 53, roofBottomY + 10, 2, t + 1.1);
+  }
+
+  // 3. Shelf jars (Colorful Biscuits, Chanachur, Cookies) & Bread Loaves sitting along plankY
+  const shelfStart = stallLeft + 52;
+  const shelfEnd = stallRight - (isCompact ? 50 : 72);
+  const usableW = Math.max(160, shelfEnd - shelfStart);
+  const slotPositions = isCompact
+    ? [0.06, 0.21, 0.39, 0.56, 0.74, 0.91]
+    : [0.05, 0.18, 0.34, 0.50, 0.66, 0.81, 0.94];
+
+  slotPositions.forEach((ratio, idx) => {
+    const sx = shelfStart + usableW * ratio;
+    if (idx === 1 || idx === 5) {
+      drawShelfBreadLoaf(ctx, sx, plankY);
+    } else if (idx === 2 || idx === 4) {
+      drawShelfSnackJar(ctx, sx, plankY, 'chanachur', '#16A34A');
+    } else if (idx === 3) {
+      drawShelfSnackJar(ctx, sx, plankY, 'cookies', '#0EA5E9');
+    } else {
+      drawShelfSnackJar(ctx, sx, plankY, 'biscuits', idx === 0 ? '#DC2626' : '#E11D48');
+    }
+  });
 }
 
 function drawTinRoofAndLights(
@@ -613,35 +1210,697 @@ function drawTrafficVehicle(ctx: CanvasRenderingContext2D, v: TrafficVehicle) {
   ctx.restore();
 }
 
+function drawCounterGlassTeaCup(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Contact shadow
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 10, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glass handle on right
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(8, 0, 5.2, -Math.PI * 0.45, Math.PI * 0.45);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(224, 247, 250, 0.85)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(8, 0, 4.7, -Math.PI * 0.4, Math.PI * 0.4);
+  ctx.stroke();
+
+  // Glass body (tapered clear cup)
+  const glassGrad = ctx.createLinearGradient(-9, -10, 9, 10);
+  glassGrad.addColorStop(0, 'rgba(240, 253, 255, 0.86)');
+  glassGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.56)');
+  glassGrad.addColorStop(1, 'rgba(224, 242, 254, 0.78)');
+  ctx.fillStyle = glassGrad;
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.moveTo(-9, -10);
+  ctx.lineTo(9, -10);
+  ctx.lineTo(6.8, 10.5);
+  ctx.quadraticCurveTo(0, 13, -6.8, 10.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Thick glass bottom base
+  ctx.fillStyle = 'rgba(207, 250, 254, 0.75)';
+  ctx.beginPath();
+  ctx.ellipse(0, 9.5, 6.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Top rim
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.beginPath();
+  ctx.ellipse(0, -10, 9, 2.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp specular glass shine streaks
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-5.2, -6);
+  ctx.lineTo(-4.1, 6.5);
+  ctx.stroke();
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(3.5, -5.5);
+  ctx.lineTo(2.8, 3);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawCounterSugarJar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Soft shadow
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 15, 14, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Spoon sticking slightly out behind lid gap
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(4, -14);
+  ctx.lineTo(10, -23);
+  ctx.stroke();
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(4, -14);
+  ctx.lineTo(10, -23);
+  ctx.stroke();
+
+  // Clear jar body filled with sparkling white sugar
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, -12, -13, 24, 27, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // White sugar fill inside
+  const sugarGrad = ctx.createLinearGradient(0, -4, 0, 13);
+  sugarGrad.addColorStop(0, '#FFFFFF');
+  sugarGrad.addColorStop(1, '#E2E8F0');
+  ctx.fillStyle = sugarGrad;
+  ctx.beginPath();
+  ctx.moveTo(-10, -2);
+  ctx.quadraticCurveTo(0, -7, 10, -2);
+  ctx.lineTo(10, 11);
+  ctx.lineTo(-10, 11);
+  ctx.closePath();
+  ctx.fill();
+
+  // Decorative turquoise-cream band ("চিনি")
+  ctx.fillStyle = '#0D9488';
+  ctx.fillRect(-10.8, 1.5, 21.6, 8);
+  ctx.fillStyle = '#FFFDF7';
+  ctx.font = `bold 6.5px ${BN_FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('চিনি', 0, 5.8);
+
+  // Lid
+  ctx.fillStyle = '#14B8A6';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, -13, -17, 26, 6, 3);
+  ctx.fill();
+  ctx.stroke();
+  // Lid knob
+  ctx.fillStyle = '#0F766E';
+  ctx.beginPath();
+  ctx.arc(0, -18.5, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glass reflection
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-7.5, -9);
+  ctx.lineTo(-7.5, 9);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawCondensedMilkTin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Contact shadow
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 14, 12.5, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cylindrical tin can body
+  const tinGrad = ctx.createLinearGradient(-11, 0, 11, 0);
+  tinGrad.addColorStop(0, '#FEF3C7');
+  tinGrad.addColorStop(0.35, '#FFFBEB');
+  tinGrad.addColorStop(0.78, '#FDE68A');
+  tinGrad.addColorStop(1, '#D97706');
+  ctx.fillStyle = tinGrad;
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.1;
+  drawRoundedRect(ctx, -11, -13, 22, 26, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Classic red condensed milk label band
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(-10, -5, 20, 12);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(-10, -5, 20, 2);
+  ctx.fillRect(-10, 5, 20, 2);
+
+  // Tiny white milk drop icon on label
+  ctx.fillStyle = '#FFFDF7';
+  ctx.beginPath();
+  ctx.moveTo(0, -2.5);
+  ctx.quadraticCurveTo(3.2, 1.2, 0, 3.5);
+  ctx.quadraticCurveTo(-3.2, 1.2, 0, -2.5);
+  ctx.fill();
+
+  // Metallic silver top rim & creamy milk inside
+  ctx.fillStyle = '#CBD5E1';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.ellipse(0, -13, 11, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFBEB';
+  ctx.beginPath();
+  ctx.ellipse(0, -13, 7.5, 1.9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Vertical metallic sheen
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.fillRect(-7, -10, 3.2, 20);
+
+  ctx.restore();
+}
+
+function drawCounterSnackGlassJar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  kind: 'biscuits' | 'chanachur'
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Contact shadow
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 18, 16, 4.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clear glass body
+  const jarGrad = ctx.createLinearGradient(-14, -17, 14, 17);
+  jarGrad.addColorStop(0, 'rgba(236, 254, 255, 0.72)');
+  jarGrad.addColorStop(0.5, 'rgba(224, 242, 254, 0.42)');
+  jarGrad.addColorStop(1, 'rgba(207, 250, 254, 0.68)');
+  ctx.fillStyle = jarGrad;
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, -14, -16, 28, 33, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Clip interior contents inside glass jar
+  ctx.save();
+  drawRoundedRect(ctx, -12, -13, 24, 28, 4.5);
+  ctx.clip();
+
+  if (kind === 'biscuits') {
+    // Colorful layered biscuits (golden, chocolate brown, pink cream, orange butter)
+    const rows = [
+      { y: 10, colors: ['#D97706', '#92400E', '#F472B6'] },
+      { y: 3, colors: ['#F59E0B', '#FBBF24', '#78350F'] },
+      { y: -4, colors: ['#FB7185', '#D97706', '#FDE047'] },
+      { y: -10, colors: ['#FBBF24', '#92400E', '#F472B6'] },
+    ];
+    rows.forEach((row, rIdx) => {
+      row.colors.forEach((col, cIdx) => {
+        const bx = -7 + cIdx * 7 + (rIdx % 2 === 0 ? 0 : 1.5);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#451A03';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(bx, row.y, 5.2, 3.6, (cIdx - 1) * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Little biscuit dot holes
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.arc(bx - 1.2, row.y - 0.6, 0.8, 0, Math.PI * 2);
+        ctx.arc(bx + 1.4, row.y + 0.5, 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+  } else {
+    // Chanachur golden base + crunchy spicy bits + roasted peanuts + green peas
+    const chanaBase = ctx.createLinearGradient(0, -10, 0, 15);
+    chanaBase.addColorStop(0, '#F59E0B');
+    chanaBase.addColorStop(1, '#B45309');
+    ctx.fillStyle = chanaBase;
+    ctx.fillRect(-13, -9, 26, 25);
+
+    const bits = [
+      { x: -8, y: -5, c: '#FDE047', w: 5, h: 2.2, r: 0.4 },
+      { x: 3, y: -6, c: '#EF4444', w: 4, h: 2.2, r: -0.3 },
+      { x: -2, y: -1, c: '#FEF3C7', w: 4.2, h: 2.8, r: 0.2 },
+      { x: 7, y: 1, c: '#22C55E', w: 3.2, h: 3.2, r: 0 },
+      { x: -7, y: 4, c: '#DC2626', w: 4.5, h: 2, r: 0.6 },
+      { x: 1, y: 6, c: '#FDE047', w: 5.2, h: 2.1, r: -0.4 },
+      { x: 6, y: 8, c: '#FEF3C7', w: 4.2, h: 2.6, r: 0.3 },
+      { x: -5, y: 10, c: '#22C55E', w: 3, h: 3, r: 0 },
+      { x: 2, y: 11, c: '#EF4444', w: 4.5, h: 2, r: -0.2 },
+      { x: -9, y: 0, c: '#FACC15', w: 4.5, h: 2, r: -0.5 },
+    ];
+    bits.forEach((b) => {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.r);
+      ctx.fillStyle = b.c;
+      drawRoundedRect(ctx, -b.w / 2, -b.h / 2, b.w, b.h, 1.2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+  ctx.restore();
+
+  // Jar screw-top lid
+  ctx.fillStyle = kind === 'biscuits' ? '#DC2626' : '#16A34A';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.1;
+  drawRoundedRect(ctx, -12, -21.5, 24, 6.5, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp curved glass highlight
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-9.5, -11);
+  ctx.lineTo(-9.5, 11);
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(8.5, -10);
+  ctx.lineTo(8.5, 6);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawCenterWoodenTrayAndOrder(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  isCompact: boolean,
+  t: number,
+  showFoodProp: 'tea_cup' | 'singara_plate' | null
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const trayW = isCompact ? 86 : 102;
+  const trayH = isCompact ? 26 : 30;
+
+  // Drop shadow on counter wood
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.34)';
+  drawRoundedRect(ctx, -trayW / 2 + 2, -trayH / 2 + 4, trayW, trayH, 10);
+  ctx.fill();
+
+  // Carved wooden tray outer frame
+  const trayGrad = ctx.createLinearGradient(0, -trayH / 2, 0, trayH / 2);
+  trayGrad.addColorStop(0, '#D97706');
+  trayGrad.addColorStop(0.55, '#B45309');
+  trayGrad.addColorStop(1, '#78350F');
+  ctx.fillStyle = trayGrad;
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.4;
+  drawRoundedRect(ctx, -trayW / 2, -trayH / 2, trayW, trayH, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tray side handle grips
+  ctx.fillStyle = '#451A03';
+  drawRoundedRect(ctx, -trayW / 2 + 3, -5, 4, 10, 2);
+  ctx.fill();
+  drawRoundedRect(ctx, trayW / 2 - 7, -5, 4, 10, 2);
+  ctx.fill();
+
+  // Woven bamboo / jute serving mat inside tray
+  const matW = trayW - 18;
+  const matH = trayH - 9;
+  const matGrad = ctx.createLinearGradient(0, -matH / 2, 0, matH / 2);
+  matGrad.addColorStop(0, '#FDE68A');
+  matGrad.addColorStop(1, '#D4A359');
+  ctx.fillStyle = matGrad;
+  ctx.strokeStyle = '#78350F';
+  ctx.lineWidth = 1.4;
+  drawRoundedRect(ctx, -matW / 2, -matH / 2, matW, matH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle woven mat lines
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.22)';
+  ctx.lineWidth = 1;
+  for (let wx = -matW / 2 + 8; wx < matW / 2 - 4; wx += 8) {
+    ctx.beginPath();
+    ctx.moveTo(wx, -matH / 2 + 2);
+    ctx.lineTo(wx, matH / 2 - 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-matW / 2 + 3, 0);
+  ctx.lineTo(matW / 2 - 3, 0);
+  ctx.stroke();
+
+  // Round coaster target in center of mat
+  ctx.fillStyle = '#B91C1C';
+  ctx.strokeStyle = '#7F1D1D';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 18, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 14, 4.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (showFoodProp === 'tea_cup') {
+    // Customer's ordered steaming hot milk tea cup sitting on the tray!
+    const bob = Math.sin(t * 5.5) * 0.8;
+    ctx.save();
+    ctx.translate(0, -7 + bob);
+
+    // Ceramic saucer
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 17, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cup handle
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(12, -2, 5.8, -Math.PI * 0.48, Math.PI * 0.48);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFDF7';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(12, -2, 5.4, -Math.PI * 0.42, Math.PI * 0.42);
+    ctx.stroke();
+
+    // Hot tea cup body
+    const cupGrad = ctx.createLinearGradient(-12, -12, 12, 8);
+    cupGrad.addColorStop(0, '#FFFDF7');
+    cupGrad.addColorStop(0.6, '#FEF3C7');
+    cupGrad.addColorStop(1, '#D97706');
+    ctx.fillStyle = cupGrad;
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, -12);
+    ctx.lineTo(12, -12);
+    ctx.lineTo(9, 7);
+    ctx.quadraticCurveTo(0, 10, -9, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Frothy creamy milk tea surface inside cup
+    ctx.fillStyle = '#C2713A';
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 12, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FEF3C7';
+    ctx.beginPath();
+    ctx.ellipse(-2.5, -12, 5.2, 1.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rising animated hot steam ribbons
+    ctx.lineCap = 'round';
+    for (let s = -1; s <= 1; s++) {
+      const sx = s * 5.5;
+      const sway = Math.sin(t * 7 + s * 1.4) * 3.2;
+      ctx.strokeStyle = s === 0 ? 'rgba(255, 253, 247, 0.92)' : 'rgba(254, 240, 138, 0.8)';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(sx, -16);
+      ctx.bezierCurveTo(
+        sx + sway,
+        -23,
+        sx - sway,
+        -30,
+        sx + sway * 0.6,
+        -37
+      );
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  } else if (showFoodProp === 'singara_plate') {
+    // Customer's ordered steaming hot singara plate on the center tray!
+    const bob = Math.sin(t * 5.5) * 0.8;
+    ctx.save();
+    ctx.translate(0, -4 + bob);
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 22, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    [-7, 7].forEach((sx) => {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.moveTo(sx - 9, 4);
+      ctx.lineTo(sx, -12);
+      ctx.lineTo(sx + 9, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Small red sauce dot in front
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.ellipse(0, 6.5, 5, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rising warm steam
+    ctx.strokeStyle = 'rgba(255, 253, 247, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let s = -1; s <= 1; s += 2) {
+      const sway = Math.sin(t * 7 + s) * 2.8;
+      ctx.beginPath();
+      ctx.moveTo(s * 6, -14);
+      ctx.quadraticCurveTo(s * 6 + sway, -22, s * 6 - sway * 0.5, -30);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 function drawCleanCounter(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   counterTopY: number,
   isCompact: boolean,
-  t: number
+  t: number,
+  activeFoodProp: 'tea_cup' | 'singara_plate' | null
 ) {
-  const topGrad = ctx.createLinearGradient(0, counterTopY, 0, counterTopY + 34);
-  topGrad.addColorStop(0, '#9A5226');
-  topGrad.addColorStop(1, '#6E3514');
+  const tableDepth = isCompact ? 56 : 62;
+  const frontLipY = counterTopY + tableDepth;
+
+  // 1. Rich Wooden Countertop Surface (2.5D angled plane)
+  const topGrad = ctx.createLinearGradient(0, counterTopY, 0, frontLipY);
+  topGrad.addColorStop(0, '#A95D2D');
+  topGrad.addColorStop(0.55, '#8F481E');
+  topGrad.addColorStop(1, '#733613');
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, counterTopY, width, height - counterTopY);
+  ctx.fillRect(0, counterTopY, width, tableDepth);
+
+  // Lower counter wooden apron panel (rich handcrafted wood wainscoting)
+  const apronGrad = ctx.createLinearGradient(0, frontLipY, 0, height);
+  apronGrad.addColorStop(0, '#622D10');
+  apronGrad.addColorStop(0.45, '#51230B');
+  apronGrad.addColorStop(1, '#361505');
+  ctx.fillStyle = apronGrad;
+  ctx.fillRect(0, frontLipY, width, height - frontLipY);
+
+  // Subtle horizontal wood plank seams & curved wood grain lines on tabletop
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, counterTopY + 7, width, tableDepth - 9);
+  ctx.clip();
+
+  // Plank divider lines
+  ctx.strokeStyle = 'rgba(42, 16, 4, 0.34)';
+  ctx.lineWidth = 1.4;
+  [0.34, 0.68].forEach((ratio) => {
+    const py = counterTopY + tableDepth * ratio;
+    ctx.beginPath();
+    ctx.moveTo(0, py);
+    ctx.lineTo(width, py);
+    ctx.stroke();
+  });
+
+  // Curved natural wood grain streaks & highlight grains
+  for (let i = 0; i < 9; i++) {
+    const gy = counterTopY + 11 + i * 5.6;
+    const waveOffset = (i % 3) * 45;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(54, 21, 6, 0.24)' : 'rgba(254, 215, 170, 0.11)';
+    ctx.lineWidth = i % 3 === 0 ? 1.5 : 1.0;
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    for (let x = 24; x <= width + 24; x += 48) {
+      const dy = Math.sin((x + waveOffset) * 0.032 + i) * 2.2;
+      ctx.lineTo(x, gy + dy);
+    }
+    ctx.stroke();
+  }
+
+  // Subtle wood knots
+  ctx.strokeStyle = 'rgba(54, 21, 6, 0.26)';
+  ctx.lineWidth = 1.2;
+  [width * 0.27, width * 0.72].forEach((knotX, idx) => {
+    const knotY = counterTopY + (idx === 0 ? 48 : 22);
+    ctx.beginPath();
+    ctx.ellipse(knotX, knotY, 10, 3.2, 0.08, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  // Vertical wood slat planks & recessed framing molding on counter apron below front lip
+  ctx.save();
+  ctx.strokeStyle = 'rgba(26, 15, 10, 0.42)';
+  ctx.lineWidth = 2;
+  const plankW = Math.max(42, width / 8);
+  for (let px = plankW; px < width; px += plankW) {
+    ctx.beginPath();
+    ctx.moveTo(px, frontLipY + 6);
+    ctx.lineTo(px, height);
+    ctx.stroke();
+  }
+  // Subtle wood grain waves inside lower apron
+  const apronH = Math.max(60, height - frontLipY);
+  for (let g = 0; g < 6; g++) {
+    const gy = frontLipY + 18 + (g * apronH) / 6;
+    ctx.strokeStyle = g % 2 === 0 ? 'rgba(254, 215, 170, 0.06)' : 'rgba(20, 8, 2, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    for (let x = 32; x <= width + 32; x += 48) {
+      ctx.lineTo(x, gy + Math.sin(x * 0.028 + g) * 2.5);
+    }
+    ctx.stroke();
+  }
+  // Outer carpenter border frame & brass nail studs on the apron front
+  const framePad = 10;
+  if (apronH > 40) {
+    ctx.strokeStyle = 'rgba(180, 100, 46, 0.42)';
+    ctx.lineWidth = 2.2;
+    drawRoundedRect(ctx, framePad, frontLipY + 12, width - framePad * 2, apronH - 22, 10);
+    ctx.stroke();
+    ctx.fillStyle = '#D97706';
+    [
+      [framePad + 8, frontLipY + 20],
+      [width - framePad - 8, frontLipY + 20],
+      [framePad + 8, height - 18],
+      [width - framePad - 8, height - 18],
+    ].forEach(([nx, ny]) => {
+      ctx.beginPath();
+      ctx.arc(nx, ny, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  ctx.restore();
+
+  // Back top trim & front thick wooden counter bevel edge
+  ctx.fillStyle = '#C97B42';
+  ctx.fillRect(0, counterTopY, width, 5);
+  ctx.fillStyle = '#1A0F0A';
+  ctx.fillRect(0, counterTopY + 5, width, 2.5);
 
   ctx.fillStyle = '#C2743D';
-  ctx.fillRect(0, counterTopY, width, 6);
+  ctx.fillRect(0, frontLipY - 5, width, 6);
   ctx.fillStyle = '#1A0F0A';
-  ctx.fillRect(0, counterTopY + 6, width, 3);
+  ctx.fillRect(0, frontLipY + 1, width, 3.5);
+  // Shadow directly under front edge
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillRect(0, frontLipY + 4.5, width, 6);
 
-  // Decorative Brass Kettle on left side of counter
-  const kx = Math.max(46, width * 0.14);
-  const ky = counterTopY + 20;
+  const propScale = isCompact ? 0.76 : 0.88;
+
+  // 2. LEFT SIDE: Brass Kettle + Row of Clean Glass Tea Cups + Sugar Jar + Condensed Milk Tin
+  const kx = Math.max(36, width * 0.105);
+  const ky = counterTopY + 26;
   ctx.save();
   ctx.translate(kx, ky);
-  ctx.scale(isCompact ? 0.74 : 0.84, isCompact ? 0.74 : 0.84);
+  ctx.scale(isCompact ? 0.72 : 0.82, isCompact ? 0.72 : 0.82);
   // Blue gas stove flame
   ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 1.6;
   drawRoundedRect(ctx, -24, 10, 48, 9, 3);
   ctx.fill();
+  ctx.stroke();
   for (let f = -14; f <= 14; f += 7) {
     ctx.fillStyle = '#38BDF8';
     ctx.beginPath();
@@ -659,14 +1918,48 @@ function drawCleanCounter(
   ctx.ellipse(0, 0, 21, 15, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  // Kettle highlight
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.4)';
+  ctx.beginPath();
+  ctx.ellipse(-7, -5, 6, 3.5, -0.4, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
-  // Decorative Crispy Singara Plate on right side of counter
-  const px = Math.min(width - 48, width * 0.86);
-  const py = counterTopY + 22;
+  // Row of 3 clean glass tea cups beside the kettle
+  const cupStep = isCompact ? 15 : 18;
+  const cupBaseX = Math.max(kx + 32, width * 0.195);
+  drawCounterGlassTeaCup(ctx, cupBaseX, counterTopY + 24, propScale * 0.78);
+  drawCounterGlassTeaCup(ctx, cupBaseX + cupStep * 0.55, counterTopY + 35, propScale * 0.82);
+  drawCounterGlassTeaCup(ctx, cupBaseX + cupStep * 1.55, counterTopY + 35, propScale * 0.82);
+
+  // Sugar Jar & Condensed Milk Tin next to the cups
+  const sugarX = Math.min(width * 0.36, cupBaseX + cupStep * 2.9);
+  drawCounterSugarJar(ctx, sugarX, counterTopY + 26, propScale * 0.85);
+  drawCondensedMilkTin(
+    ctx,
+    Math.min(width * 0.405, sugarX + (isCompact ? 18 : 22)),
+    counterTopY + 39,
+    propScale * 0.84
+  );
+
+  // 3. RIGHT SIDE: Two Glass Jars (Colorful Biscuits & Chanachur) + Crispy Singara Plate
+  const singaraX = Math.min(width - 36, width * 0.895);
+  const singaraY = counterTopY + 33;
+
+  // Chanachur Glass Jar & Colorful Biscuits Glass Jar beside Singara plate
+  const biscuitJarX = Math.max(width * 0.755, singaraX - (isCompact ? 42 : 52));
+  const chanachurJarX = Math.max(width * 0.655, biscuitJarX - (isCompact ? 27 : 33));
+  drawCounterSnackGlassJar(ctx, chanachurJarX, counterTopY + 32, propScale * 0.84, 'chanachur');
+  drawCounterSnackGlassJar(ctx, biscuitJarX, counterTopY + 26, propScale * 0.86, 'biscuits');
+
+  // Crispy Singara Plate on right edge
   ctx.save();
-  ctx.translate(px, py);
-  ctx.scale(isCompact ? 0.78 : 0.88, isCompact ? 0.78 : 0.88);
+  ctx.translate(singaraX, singaraY);
+  ctx.scale(isCompact ? 0.74 : 0.85, isCompact ? 0.74 : 0.85);
+  ctx.fillStyle = 'rgba(26, 15, 10, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 28, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = '#F8FAFC';
   ctx.strokeStyle = '#1A0F0A';
   ctx.lineWidth = 2.4;
@@ -685,6 +1978,16 @@ function drawCleanCounter(
     ctx.stroke();
   });
   ctx.restore();
+
+  // 4. DEAD CENTER: Handcrafted Wooden Serving Tray / Mat + Ordered Steaming Tea Cup!
+  drawCenterWoodenTrayAndOrder(
+    ctx,
+    width / 2,
+    counterTopY + (isCompact ? 34 : 38),
+    isCompact,
+    t,
+    activeFoodProp
+  );
 }
 
 interface SkinPalette {
@@ -2781,9 +4084,14 @@ function drawBigExpressiveCharacter(
   const hasLeftProp = persona === 'viral_food_blogger' || persona === 'corporate_boss';
   const hasRightProp =
     char.showIdCard ||
+    char.showCashInHand ||
     persona === 'good_blogger' ||
     persona === 'arrogant_youtuber' ||
     Boolean(char.showFoodProp);
+  const isAggressiveBully =
+    (persona === 'chadabaz' ||
+      (persona === 'neta_chadabaz' && !char.encounter.isFriendlyNetaBluff)) &&
+    char.expression !== 'dizzy';
 
   const leftUpperAng = char.scaredRun
     ? -1.6 + Math.sin(t * 18) * 0.3
@@ -2880,7 +4188,7 @@ function drawBigExpressiveCharacter(
     side: -1,
     handPose: hasLeftProp
       ? 'grip'
-      : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
+      : isAggressiveBully
       ? 'fist'
       : isTalking
       ? 'gesture'
@@ -2894,7 +4202,7 @@ function drawBigExpressiveCharacter(
     ? 0.42 + armBreathR * 0.5
     : char.expression === 'happy'
     ? 0.52 + Math.sin(t * 8) * 0.14
-    : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
+    : isAggressiveBully
     ? 0.36 + armBreathR
     : 0.22 + armBreathR + talkWaveR * 0.5;
 
@@ -2910,7 +4218,30 @@ function drawBigExpressiveCharacter(
 
   const drawHeldProp = hasRightProp
     ? () => {
-        if (char.showIdCard) {
+        if (char.showCashInHand && !char.showFoodProp) {
+          // Crisp Bangladeshi 500 Taka Note pulled from pocket!
+          ctx.save();
+          ctx.translate(1, 2);
+          ctx.rotate(-0.85 + Math.sin(t * 4) * 0.06);
+          ctx.fillStyle = '#DCFCE7';
+          ctx.strokeStyle = '#15803D';
+          ctx.lineWidth = 1.6;
+          drawRoundedRect(ctx, -14, -7, 26, 13, 2.5);
+          ctx.fill();
+          ctx.stroke();
+          // Second peeking note behind
+          ctx.fillStyle = '#BBF7D0';
+          drawRoundedRect(ctx, -12, -10, 24, 11, 2.2);
+          ctx.fill();
+          ctx.stroke();
+          // Golden security stripe + ৳500 badge
+          ctx.fillStyle = '#166534';
+          ctx.font = `bold 8.5px ${BN_FONT_STACK}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('৳৫০০', 0, -4);
+          ctx.restore();
+        } else if (char.showIdCard) {
           ctx.save();
           ctx.translate(-1, 3);
           ctx.rotate(-0.92);
@@ -3047,7 +4378,7 @@ function drawBigExpressiveCharacter(
     side: 1,
     handPose: hasRightProp
       ? 'grip'
-      : (persona === 'chadabaz' || persona === 'neta_chadabaz') && char.expression !== 'dizzy'
+      : isAggressiveBully
       ? 'fist'
       : isTalking
       ? 'gesture'
@@ -3088,7 +4419,7 @@ function drawBigExpressiveCharacter(
     }
   } else if (persona === 'neta_chadabaz') {
     hairStyle = 'neta_swept';
-    glasses = 'sunglasses_dark';
+    glasses = char.encounter.isFriendlyNetaBluff ? 'none' : 'sunglasses_dark';
     facialHair = 'neat_mustache';
   } else if (persona === 'corporate_boss') {
     hairStyle = 'office_neat';
@@ -3127,7 +4458,9 @@ function drawBigExpressiveCharacter(
     isBlinking: char.isBlinking,
     popOutEyes: char.popOutEyes,
     talkingTimer: char.talkingTimer,
-    isChadabaz: persona === 'chadabaz' || persona === 'neta_chadabaz',
+    isChadabaz:
+      persona === 'chadabaz' ||
+      (persona === 'neta_chadabaz' && !char.encounter.isFriendlyNetaBluff),
     headTilt,
     t,
     idleSeed: seed,
@@ -3345,12 +4678,12 @@ function drawTopComicBubble(
   const bx = (width - bw) / 2 + jitterX;
   const by = topY - bounce;
 
-  const fontSize = isCompact ? 14 : 15.5;
+  const fontSize = isCompact ? 13.5 : 15;
   ctx.font = `700 ${fontSize}px ${BN_FONT_STACK}`;
-  const lines = wrapTextLines(ctx, char.speechBn, bw - 36);
-  const lineH = isCompact ? 20.5 : 22.5;
-  const headerH = 29;
-  const bh = headerH + lines.length * lineH + 20;
+  const lines = wrapTextLines(ctx, char.speechBn, bw - 34);
+  const lineH = isCompact ? 19 : 21;
+  const headerH = 26;
+  const bh = headerH + lines.length * lineH + 14;
 
   // Hard Comic Offset Shadow
   ctx.fillStyle = '#1A0F0A';
@@ -3368,46 +4701,51 @@ function drawTopComicBubble(
   const tailX = Math.max(bx + 36, Math.min(bx + bw - 36, char.x));
   ctx.fillStyle = isDanger ? '#FEF2F2' : char.expression === 'happy' ? '#ECFDF5' : '#FFFDF7';
   ctx.beginPath();
-  ctx.moveTo(tailX - 11, by + bh - 2);
-  ctx.lineTo(tailX, by + bh + 15);
-  ctx.lineTo(tailX + 11, by + bh - 2);
+  ctx.moveTo(tailX - 9, by + bh - 2);
+  ctx.lineTo(tailX, by + bh + 10);
+  ctx.lineTo(tailX + 9, by + bh - 2);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // "আবার শুনুন (Replay Voice)" Badge Button on top-right of speech bubble
+  const showReplayBtn = Boolean(char.canReplayVoice) && char.phase === 'interacting';
+
+  // "আবার শুনুন (Replay Voice)" Badge Button on top-right of speech bubble (ONLY if matching MP3 voice exists)
   const rW = isCompact ? 98 : 110;
   const rH = 23;
   const rX = bx + bw - rW - 10;
-  const rY = by + 7;
+  const rY = by + 6;
 
-  // Character Name & Role Subheader (safely truncated before Replay button without font compression)
+  // Character Name, Role & Expression Emoji Subheader (safely truncated before Replay button when visible)
   ctx.fillStyle = isDanger ? '#DC2626' : '#B45309';
   ctx.font = `700 ${isCompact ? 11.5 : 12.5}px ${BN_FONT_STACK}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  const maxHeaderW = bw - rW - 34;
-  let headerLabel = `${char.encounter.nameBn} · ${char.encounter.roleLabelBn}`;
+  const maxHeaderW = showReplayBtn ? bw - rW - 34 : bw - 32;
+  const emojiHint = char.encounter.expressionEmoji ? `${char.encounter.expressionEmoji} ` : '';
+  let headerLabel = `${emojiHint}${char.encounter.nameBn} · ${char.encounter.roleLabelBn}`;
   if (ctx.measureText(headerLabel).width > maxHeaderW) {
     while (headerLabel.length > 4 && ctx.measureText(headerLabel + '…').width > maxHeaderW) {
       headerLabel = headerLabel.slice(0, -1);
     }
     headerLabel += '…';
   }
-  ctx.fillText(headerLabel, bx + 16, by + 10);
+  ctx.fillText(headerLabel, bx + 16, by + 9);
 
-  ctx.fillStyle = '#FEF08A';
-  ctx.strokeStyle = '#1A0F0A';
-  ctx.lineWidth = 1.8;
-  drawRoundedRect(ctx, rX, rY, rW, rH, 7);
-  ctx.fill();
-  ctx.stroke();
+  if (showReplayBtn) {
+    ctx.fillStyle = '#FEF08A';
+    ctx.strokeStyle = '#1A0F0A';
+    ctx.lineWidth = 1.8;
+    drawRoundedRect(ctx, rX, rY, rW, rH, 7);
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.fillStyle = '#1F1915';
-  ctx.font = `700 ${isCompact ? 10.5 : 11.5}px ${BN_FONT_STACK}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('🔊 আবার শুনুন', rX + rW / 2, rY + rH / 2 + 0.5);
+    ctx.fillStyle = '#1F1915';
+    ctx.font = `700 ${isCompact ? 10.5 : 11.5}px ${BN_FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🔊 আবার শুনুন', rX + rW / 2, rY + rH / 2 + 0.5);
+  }
 
   // Large Bengali Speech Dialogue (crisp natural kerning — no fillText maxWidth squashing)
   ctx.fillStyle = isDanger ? '#7F1D1D' : '#1F1915';
@@ -3415,22 +4753,135 @@ function drawTopComicBubble(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   lines.forEach((line, idx) => {
-    ctx.fillText(line, bx + bw / 2, by + 36 + idx * lineH);
+    ctx.fillText(line, bx + bw / 2, by + 32 + idx * lineH);
   });
 
   ctx.restore();
   return {
     bubbleRect: { x: bx, y: by, w: bw, h: bh },
-    replayBtnRect: { x: rX, y: rY, w: rW, h: rH },
+    replayBtnRect: showReplayBtn ? { x: rX, y: rY, w: rW, h: rH } : null,
   };
+}
+
+function drawCharacterOverheadTimer(
+  ctx: CanvasRenderingContext2D,
+  char: ActiveCharacter,
+  canvasWidth: number,
+  groundY: number,
+  charScale: number,
+  bubbleBottomY: number,
+  leftSec: number,
+  maxSec: number,
+  isTwist: boolean,
+  t: number
+) {
+  const ratio = Math.max(0, Math.min(1, maxSec > 0 ? leftSec / maxSec : 0));
+  const barW = isTwist ? 138 : 118;
+  const barH = 15;
+  const cx = Math.max(barW / 2 + 12, Math.min(canvasWidth - barW / 2 - 12, char.x));
+  // Position directly above character's head, without colliding with the speech bubble
+  const headCrownY = groundY - 115 * charScale;
+  const bx = cx - barW / 2;
+  const by = Math.max(bubbleBottomY + 2, headCrownY - 21);
+
+  const isUrgent = isTwist || ratio <= 0.34;
+  const pulse = isUrgent ? 0.5 + 0.5 * Math.sin(t * 18) : 0;
+
+  ctx.save();
+
+  // Comic drop shadow
+  ctx.fillStyle = '#1A0F0A';
+  drawRoundedRect(ctx, bx + 2, by + 2, barW, barH, 6);
+  ctx.fill();
+
+  // Dark track background
+  ctx.fillStyle = isUrgent ? '#450A0A' : '#0F172A';
+  ctx.strokeStyle = isUrgent && pulse > 0.45 ? '#FACC15' : '#1A0F0A';
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, bx, by, barW, barH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rapidly shrinking progress fill
+  const fillW = Math.max(0, (barW - 4) * ratio);
+  if (fillW > 2) {
+    const fillColor = isUrgent
+      ? '#EF4444'
+      : ratio <= 0.6
+      ? '#F59E0B'
+      : '#10B981';
+    ctx.fillStyle = fillColor;
+    drawRoundedRect(ctx, bx + 2, by + 2, fillW, barH - 4, 4);
+    ctx.fill();
+
+    // Gloss highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    drawRoundedRect(ctx, bx + 2, by + 2, fillW, (barH - 4) * 0.45, 3);
+    ctx.fill();
+  }
+
+  // Crisp countdown label inside bar
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 10px "JetBrains Mono", ${BN_FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = '#1A0F0A';
+  ctx.lineWidth = 2.8;
+  const labelText = isTwist
+    ? `🛑 ${leftSec.toFixed(1)}s!`
+    : `⏱ ${leftSec.toFixed(1)}s`;
+  ctx.strokeText(labelText, cx, by + barH / 2 + 0.5);
+  ctx.fillText(labelText, cx, by + barH / 2 + 0.5);
+
+  ctx.restore();
+}
+
+function drawRushHourBanner(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  roofTopY: number,
+  isCompact: boolean,
+  t: number
+) {
+  ctx.save();
+  const pulse = 0.85 + 0.15 * Math.sin(t * 10);
+  const bw = isCompact ? 148 : 168;
+  const bh = 22;
+  const bx = width - bw - 10;
+  const by = Math.max(44, roofTopY - 12);
+
+  ctx.translate(bx + bw / 2, by + bh / 2);
+  ctx.scale(pulse, pulse);
+
+  ctx.fillStyle = '#1A0F0A';
+  drawRoundedRect(ctx, -bw / 2 + 2, -bh / 2 + 2, bw, bh, 7);
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+  grad.addColorStop(0, '#DC2626');
+  grad.addColorStop(0.5, '#F97316');
+  grad.addColorStop(1, '#DC2626');
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, -bw / 2, -bh / 2, bw, bh, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FEF9C3';
+  ctx.font = `800 ${isCompact ? 11 : 12}px "Fredoka", ${BN_FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('⚡ RUSH HOUR! ⚡', 0, 1);
+
+  ctx.restore();
 }
 
 function drawMamaShoutBanner(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  counterTopY: number,
-  bottomReservePx: number,
+  frontLipY: number,
   text: string,
   mamaMood: MamaMood,
   isCompact: boolean,
@@ -3438,7 +4889,7 @@ function drawMamaShoutBanner(
 ): number {
   const isAngry = mamaMood === 'angry';
   ctx.save();
-  const bw = Math.min(width - 20, 448);
+  const bw = Math.min(width - 24, 444);
   const fullText = `মামা: "${text}"`;
   const fontSize = isCompact ? 12.5 : 13.5;
   ctx.font = `700 ${fontSize}px ${BN_FONT_STACK}`;
@@ -3446,12 +4897,11 @@ function drawMamaShoutBanner(
   const textAreaRightPad = 14;
   const lines = wrapTextLines(ctx, fullText, bw - textAreaLeft - textAreaRightPad);
   const lineH = isCompact ? 18 : 20;
-  const bh = Math.max(56, lines.length * lineH + 20);
+  const bh = Math.max(58, lines.length * lineH + 22);
   const bx = (width - bw) / 2;
   const bounce = Math.sin(t * (isAngry ? 12 : 6)) * 1.8;
-  const preferredY = counterTopY + 44;
-  const maxSafeY = Math.max(counterTopY + 8, height - bottomReservePx - bh - 6);
-  const by = Math.min(preferredY, maxSafeY) + bounce;
+  const apronCenterY = frontLipY + Math.max(18, (height - frontLipY - bh) * 0.34);
+  const by = Math.min(apronCenterY, height - bh - 22) + bounce;
 
   ctx.fillStyle = '#1A0F0A';
   drawRoundedRect(ctx, bx + 4, by + 4, bw, bh, 14);
@@ -3557,24 +5007,26 @@ function drawMoralBanner(
   width: number,
   height: number,
   _counterTopY: number,
-  bottomReservePx: number,
+  frontLipY: number,
+  _bottomReservePx: number,
   desiredTopY: number,
+  isButtonsVisible: boolean,
   text: string,
   isCompact: boolean
 ) {
+  if (isButtonsVisible) return;
   ctx.save();
-  const bw = Math.min(width - 24, 440);
+  const bw = Math.min(width - 28, 436);
   ctx.font = `700 ${isCompact ? 11.5 : 12.5}px ${BN_FONT_STACK}`;
   const lines = wrapTextLines(ctx, `শিক্ষা: ${text}`, bw - 28).slice(0, 2);
   const lineH = isCompact ? 16 : 18;
   const bh = lines.length * lineH + 16;
-  // Skip drawing if Mama's reaction banner already occupies the counter above thumb buttons
-  if (desiredTopY + bh > height - bottomReservePx - 4) {
+  const by = Math.max(frontLipY + 8, Math.min(desiredTopY, height - bh - 14));
+  if (by + bh > height - 8) {
     ctx.restore();
     return;
   }
   const bx = (width - bw) / 2;
-  const by = desiredTopY;
 
   ctx.fillStyle = '#065F46';
   ctx.strokeStyle = '#6EE7B7';

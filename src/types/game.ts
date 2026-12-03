@@ -46,7 +46,8 @@ export type DecisionOutcome =
   | 'slap_and_call_999'
   | 'pay_chadabaz_bad'
   | 'pay_neta_chadabaz'
-  | 'brave_reject_neta';
+  | 'brave_reject_neta'
+  | 'wrong_chase_friendly_neta';
 
 export interface VoiceProsody {
   rate?: string;
@@ -87,6 +88,7 @@ export interface EncounterDef {
   personaType: CustomerPersonaType;
   nameBn: string;
   roleLabelBn: string;
+  expressionEmoji?: string;
   initialExpression?: CharacterExpression;
   initialSpeechBn: string;
   initialVoice?: VoiceProsody;
@@ -107,7 +109,11 @@ export interface EncounterDef {
   bonusTitleBn?: string;
   moralLessonBn: string;
   propInHand?: 'tea_cup' | 'singara_plate' | 'nid_card' | 'cash_bundle' | 'umbrella' | 'none';
+  showCashInHand?: boolean;
   isStarter?: boolean;
+  isTwistRunner?: boolean;
+  isFriendlyNetaBluff?: boolean;
+  arrivalMode?: 'neutral_voice' | 'sfx_only';
   fixedButtonOrder?: boolean;
   patienceModifierSec?: number;
   mamaArrivalBn?: string;
@@ -128,16 +134,18 @@ export interface ActiveCharacter {
   x: number;
   y: number;
   targetX: number;
-  phase: 'walking_in' | 'interacting' | 'reacting' | 'walking_out';
+  phase: 'walking_in' | 'interacting' | 'reacting' | 'twist_escape' | 'walking_out';
   stage: 1 | 2;
   walkPhase: number;
   blinkTimer: number;
   isBlinking: boolean;
   talkingTimer: number;
   bubbleVisible: boolean;
+  canReplayVoice?: boolean;
   speechBn: string;
   expression: CharacterExpression;
   showIdCard: boolean;
+  showCashInHand: boolean;
   showFoodProp: 'tea_cup' | 'singara_plate' | null;
   slapRecoil: number;
   popOutEyes: boolean;

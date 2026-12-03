@@ -57,6 +57,7 @@ export interface SpeakDialogueOptions {
   voiceVolume?: number;
   prosody?: VoiceProsody;
   pauseMs?: number;
+  strictMp3Only?: boolean;
   onAudioEnd?: () => void;
 }
 
@@ -67,6 +68,7 @@ export interface PlayVoiceFileOptions {
   role?: VoiceRole;
   slot?: CustomAudioSlotId;
   prosody?: VoiceProsody;
+  strictMp3Only?: boolean;
   onStart?: () => void;
   onAudioEnd?: () => void;
   onFinish?: () => void;
@@ -129,7 +131,10 @@ class ArcadeSoundEngine {
 
   // Ambient Soundscape (Soft Dhaka Street)
   private streetActive: boolean = false;
+  private rushHourMode: boolean = false;
   private streetBellTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private rushPulseTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private rushBeatStep: number = 0;
   private streetHumSource: AudioBufferSourceNode | null = null;
   private streetHumGain: GainNode | null = null;
 
@@ -803,6 +808,7 @@ class ArcadeSoundEngine {
       role: options?.role,
       slot: options?.slot,
       prosody: options?.prosody,
+      strictMp3Only: options?.strictMp3Only,
       onAudioEnd: options?.onAudioEnd,
     });
   }
@@ -956,6 +962,8 @@ class ArcadeSoundEngine {
       fireStart();
     }, 850);
 
+    const strictMp3Only = Boolean(options?.strictMp3Only);
+
     const startTtsPipeline = () => {
       if (myEpoch !== this.speechEpoch) return;
       // Custom Voice Studio recording / MP3 override (if user uploaded one)
@@ -970,7 +978,7 @@ class ArcadeSoundEngine {
           () => {
             this.playBubblePop();
             fireStart();
-            this.scheduleTimer(() => fireFinish(pauseMs), 1100);
+            this.scheduleTimer(() => fireFinish(pauseMs), 1000);
           }
         );
         return;
@@ -979,6 +987,14 @@ class ArcadeSoundEngine {
       if (chunks.length === 0) {
         fireStart();
         fireFinish(0);
+        return;
+      }
+
+      // Strict Sync Rule: when no exact matching .mp3 exists, play only clean pop SFX (never wrong audio or TTS)
+      if (strictMp3Only) {
+        this.playBubblePop();
+        fireStart();
+        this.scheduleTimer(() => fireFinish(pauseMs), 950);
         return;
       }
 
@@ -1228,12 +1244,12 @@ class ArcadeSoundEngine {
     this.unlockAudio();
     this.setMuted(false);
     this.playCoinClink(2);
-    this.speakDialogue(
-      'মামার টং দোকানে স্বাগতম! সাউন্ড একদম ঠিক আছে!',
-      undefined,
-      undefined,
-      { role: 'mama' }
-    );
+    this.playVoiceFile('game_start_mama', {
+      volume: STUDIO_VOICE_VOLUME,
+      pauseMs: 300,
+      role: 'mama_cheerful',
+      strictMp3Only: true,
+    });
   }
 
   public playSirenTest() {
@@ -1811,6 +1827,59 @@ class ArcadeSoundEngine {
     this.playTone(3520, 0.12, 'sine', 0.03, 0.16, 3490);
   }
 
+  public playNeutralArrivalSfx(personaType?: string) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    // Soft wooden counter tap / footsteps without spoiling customer intent
+    this.playTone(240, 0.055, 'triangle', 0.14, 0, 175);
+    this.playTone(290, 0.055, 'triangle', 0.14, 0.09, 205);
+    if (personaType === 'neta_chadabaz' || personaType === 'chadabaz') {
+      // Crisp heavy boot step + throat clear (keeps bluff vs threat ambiguous!)
+      this.playTone(150, 0.08, 'sine', 0.16, 0.16, 95);
+      this.playTone(220, 0.11, 'triangle', 0.11, 0.24, 180);
+    } else if (personaType === 'viral_food_blogger' || personaType === 'arrogant_youtuber') {
+      this.playTone(980, 0.05, 'sine', 0.1, 0.15, 760);
+    } else {
+      this.playTone(760, 0.09, 'sine', 0.11, 0.17, 880);
+    }
+  }
+
+  public playRushHourFanfare() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((f, idx) => {
+      this.playTone(f, 0.18, 'triangle', 0.26, idx * 0.065);
+    });
+  }
+
+  public playPlotTwistAlert() {
+    this.playTone(392, 0.12, 'sawtooth', 0.24, 0, 370);
+    this.playTone(587.3, 0.18, 'sawtooth', 0.24, 0.1, 740);
+    for (let i = 0; i < 4; i++) {
+      this.playTone(210 + (i % 2) * 50, 0.045, 'triangle', 0.2, 0.22 + i * 0.075, 125);
+    }
+  }
+
+  public playCatchRunnerSuccess() {
+    this.playTone(185, 0.12, 'sine', 0.45, 0, 72);
+    this.playTone(587.3, 0.12, 'triangle', 0.25, 0.06);
+    this.playTone(880, 0.16, 'triangle', 0.26, 0.14);
+    this.playTone(1174.6, 0.22, 'sine', 0.24, 0.22);
+  }
+
+  public setRushHourMode(active: boolean) {
+    if (this.rushHourMode === active) return;
+    this.rushHourMode = active;
+    if (this.streetActive && !this.muted) {
+      if (active) {
+        this.startRushPulseLoop();
+      } else {
+        this.stopRushPulseLoop();
+      }
+    } else if (!active) {
+      this.stopRushPulseLoop();
+    }
+  }
+
   public setStreetAmbience(active: boolean) {
     this.streetActive = active;
     if (!active || this.muted) {
@@ -1818,6 +1887,9 @@ class ArcadeSoundEngine {
       return;
     }
     this.startStreetAmbienceNodes();
+    if (this.rushHourMode) {
+      this.startRushPulseLoop();
+    }
   }
 
   private createLoopingPinkNoise(ctx: AudioContext): AudioBuffer {
@@ -1835,6 +1907,31 @@ class ArcadeSoundEngine {
       out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.03) * 1.4));
     }
     return buf;
+  }
+
+  private startRushPulseLoop() {
+    if (this.rushPulseTimer || !this.streetActive || !this.rushHourMode || this.muted) return;
+    const tick = () => {
+      this.rushPulseTimer = null;
+      if (!this.streetActive || !this.rushHourMode || this.muted) return;
+      const step = this.rushBeatStep % 4;
+      this.rushBeatStep += 1;
+      // Subtle upbeat street tempo pulse (low dholak thump + crisp hi-tick)
+      if (step === 0 || step === 2) {
+        this.playTone(step === 0 ? 115 : 138, 0.08, 'sine', 0.075, 0, 70);
+      } else {
+        this.playTone(460, 0.04, 'triangle', 0.045, 0, 320);
+      }
+      this.rushPulseTimer = globalThis.setTimeout(tick, 290);
+    };
+    this.rushPulseTimer = globalThis.setTimeout(tick, 180);
+  }
+
+  private stopRushPulseLoop() {
+    if (this.rushPulseTimer) {
+      globalThis.clearTimeout(this.rushPulseTimer);
+      this.rushPulseTimer = null;
+    }
   }
 
   private startStreetAmbienceNodes() {
@@ -1864,7 +1961,9 @@ class ArcadeSoundEngine {
 
     if (!this.streetBellTimer) {
       const scheduleNextBell = () => {
-        const waitMs = 7500 + Math.random() * 6500;
+        const waitMs = this.rushHourMode
+          ? 3200 + Math.random() * 2400
+          : 7500 + Math.random() * 6500;
         this.streetBellTimer = globalThis.setTimeout(() => {
           this.streetBellTimer = null;
           if (this.streetActive && !this.muted) {
@@ -1878,6 +1977,7 @@ class ArcadeSoundEngine {
   }
 
   private stopStreetAmbienceNodes() {
+    this.stopRushPulseLoop();
     if (this.streetBellTimer) {
       globalThis.clearTimeout(this.streetBellTimer);
       this.streetBellTimer = null;

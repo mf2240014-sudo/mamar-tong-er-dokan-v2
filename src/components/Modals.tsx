@@ -299,27 +299,27 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, onClose }) => {
 
         <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3 text-sm leading-relaxed">
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-            <p className="font-bold text-amber-950">১. এন্ডলেস মোড ও ৩টি লাইফ (❤️❤️❤️)</p>
+            <p className="font-bold text-amber-950">১. মাথার ওপর টাইমার (৬s ➝ ৩s) ও RUSH HOUR! (⚡)</p>
             <p className="text-xs sm:text-sm text-amber-900/80 mt-0.5">
-              কোনো রাউন্ড লিমিট নাই—একটার পর একটা খদ্দের আসতেই থাকবো! ভুল সিদ্ধান্ত নিলে বা টাইমার (⏱️) শেষ হইয়া গেলে ১টা লাইফ কমে যাইবো (💔)। ৩টা লাইফ শেষ হইলে গেম ওভার!
+              প্রতিটা কাস্টমারের মাথার ওপর দ্রুত কমে আসা টাইমার থাকবো—স্কোর বাড়লে সময় ৬ সেকেন্ড থেইকা ৩ সেকেন্ডে নামবো! স্কোর ১,০০০ পার হইলেই শুরু হইবো <strong>RUSH HOUR!</strong>—ভিড় ও মিউজিকের গতি বাড়বো!
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-zinc-100 border border-zinc-300">
-            <p className="font-bold text-zinc-950">২. সমান ধূসর বাটন ও ছদ্মবেশী কিশোর! (🪪)</p>
+            <p className="font-bold text-zinc-950">২. উপরে-নিচে অদলবদল ও মুখের এক্সপ্রেশন! (😏💵)</p>
             <p className="text-xs sm:text-sm text-zinc-800 mt-0.5">
-              নিচের দুইটা বাটনই একই রঙের—কোনো রঙের হিন্ট নাই! তাই খদ্দেরের কথা মন দিয়া শুনো। স্কুল ড্রেস ছাড়াও ছদ্মবেশী কিশোর ভার্সিটির ছাত্র সাইজা সিগারেট চাইতে পারে—অবশ্যই <strong>&quot;বয়স ও আইডি চেক করো 🪪&quot;</strong> চাপবা!
+              প্রতিবার দুইটা অপশন বাটন এলোমেলোভাবে উপরে-নিচে বদলাবো আর মামার আসল সংলাপে লেখা থাকবো। কাস্টমারের মুখের ইমোজি, কথা আর হাতে টাকা আছে কি না দেইখা সঠিক বাটন চাপো!
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-            <p className="font-bold text-emerald-950">৩. আস্তে আস্তে কঠিন চ্যালেঞ্জ ও নতুন অতিথি! (🔥)</p>
+            <p className="font-bold text-emerald-950">৩. ছদ্মবেশী পালায়ন টুইস্ট! (🛑 পথ আটকাও!)</p>
             <p className="text-xs sm:text-sm text-emerald-900/80 mt-0.5">
-              পয়েন্ট বাড়ার সাথে সাথে সময়ের চাপ বাড়বো—আর শুরুর পরিচিত কাস্টমারদের পর হাজির হইবো <strong>ভাইরাল ফুড ব্লগার</strong>, <strong>তাড়াহুড়োয় থাকা অফিস বস্</strong>, <strong>বিদেশি ট্যুরিস্ট</strong> আর <strong>চাঁদাবাজ নেতা</strong>!
+              মাঝে মাঝে ভদ্র সেজে আইসা চা-সিঙ্গারা খাইয়া টাকা না দিয়া দৌড় মারতে চাইবো! ২ সেকেন্ডের মধ্যে লাল <strong>&quot;🛑 পথ আটকাও!&quot;</strong> বাটন চাপলে ডাবল বোনাস, মিস করলে ক্যাশ লস!
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-red-50 border border-red-200">
-            <p className="font-bold text-red-900">৪. চাঁদাবাজ ও নেতাকে কড়া জবাব দাও! (✋🚓)</p>
+            <p className="font-bold text-red-900">৪. চাঁদাবাজ নেতা বনাম নগদ টাকার নেতা! (😡 vs 💵)</p>
             <p className="text-xs sm:text-sm text-red-900/80 mt-0.5">
-              ফাতরা পোলাপাইনকে বাকি না দিয়া ফিরায়া দাও, মাস্তানকে <strong>ঠাস থাপ্পড় ও ৯৯৯ কল</strong> দাও, আর চাঁদাবাজ নেতাকে <strong>কড়া জবাব দিয়া তাড়াও</strong>—জিতে নাও বিশাল বোনাস পয়েন্ট!
+              হুমকি দেওয়া চাঁদাবাজ নেতাকে কড়া জবাব দাও—তবে সিরিয়াস মুখের নেতা যদি পকেট থেইকা <strong>৳৫০০ নোট</strong> নিয়া চা কিনতে আসে আর ভুল কইরা তাড়াও, তাইলে <strong>-২০০ পয়েন্ট মাইনাস</strong> হইবো!
             </p>
           </div>
         </div>
@@ -550,26 +550,26 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
         break;
       case 'mama_scold':
         soundEngine.speakDialogue(
-          'অ্যাই পিচ্চি! মুখ দিয়া ফিডারের গন্ধ যায় নাই, ভাগ এখান থেইকা!',
+          'এই হারামজাদা পিচ্চি! মুখ দিয়া এখনো ফিডারের গন্ধ যায় নাই, আর তুই আইছস বিড়ি টানতে! ভাগ এখান থেইকা!',
           undefined,
           undefined,
-          { role: 'mama_angry', voiceBaseName: 'mama_scold_kid', voiceVolume: 0.85, pauseMs: 300 }
+          { role: 'mama_angry', voiceBaseName: 'mama_scold_kid', voiceVolume: 0.85, pauseMs: 300, strictMp3Only: true }
         );
         break;
       case 'chadabaz_threat':
         soundEngine.speakDialogue(
-          'অ্যাই দোকানদার! এই গলিতে ব্যবসা করলে পাঁচশ টেকা চান্দা বাইর কর, নইলে দোকান উল্টায়া দিমু!',
+          'এই দোকানদার! এই গলিতে ব্যবসা করলে ৫০০ টাকা চান্দা বাইর কর, নইলে দোকান উল্টায়া দিমু!',
           undefined,
           undefined,
-          { role: 'chadabaz', voiceBaseName: 'chadabaz_threat', voiceVolume: 0.85, pauseMs: 300 }
+          { role: 'chadabaz', voiceBaseName: 'chadabaz_threat', voiceVolume: 0.85, pauseMs: 300, strictMp3Only: true }
         );
         break;
       case 'kid_voice':
         soundEngine.speakDialogue(
-          'মামা... ডানে-বামে কেউ নাই তো? চুপিচুপি একটা সিগারেট দাও না!',
+          'মামা, ডানে বামে কেউ নাই তো? চুপিচুপি একটা সিগারেট দাও না!',
           undefined,
           undefined,
-          { role: 'kid', voiceBaseName: 'kid_ask', voiceVolume: 0.85, pauseMs: 300 }
+          { role: 'kid', voiceBaseName: 'kid_ask', voiceVolume: 0.85, pauseMs: 300, strictMp3Only: true }
         );
         break;
       case 'customer_voice':
@@ -577,7 +577,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
           'ও দোকানদার, কম চিনির মালাই চা আর গরম পুরি দে তো!',
           undefined,
           undefined,
-          { role: 'elderly', voiceBaseName: 'habib_chacha', voiceVolume: 0.85, pauseMs: 300 }
+          { role: 'elderly', voiceBaseName: 'habib_chacha', voiceVolume: 0.85, pauseMs: 300, strictMp3Only: true }
         );
         break;
       case 'tea_pour':
@@ -734,3 +734,107 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
     </div>
   );
 };
+
+interface PlayerNameModalProps {
+  open: boolean;
+  mode: 'start' | 'rename';
+  initialName: string;
+  onClose: () => void;
+  onSave: (cleanName: string) => void;
+}
+
+export const PlayerNameModal: React.FC<PlayerNameModalProps> = ({
+  open,
+  mode,
+  initialName,
+  onClose,
+  onSave,
+}) => {
+  const [draft, setDraft] = useState(initialName);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(initialName);
+      setErrorMsg(null);
+      window.setTimeout(() => {
+        inputRef.current?.focus();
+      }, 40);
+    }
+  }, [open, initialName]);
+
+  if (!open) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draft.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!cleaned) {
+      setErrorMsg('⚠️ আগে তোমার নাম লিখতে হবে, নাহলে গেম শুরু হবে না!');
+      inputRef.current?.focus();
+      return;
+    }
+    setErrorMsg(null);
+    onSave(cleaned);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="player-name-modal-title"
+    >
+      <div className="w-full max-w-[410px] bg-[#FFFDF7] text-[#1F1915] border-[3px] border-[#1A0F0A] rounded-3xl shadow-[0_12px_32px_rgba(0,0,0,0.65),0_8px_0_#1A0F0A] overflow-hidden">
+        <div className="rickshaw-awning h-2.5 w-full border-b-2 border-[#1A0F0A]" />
+        <div className="flex items-center justify-between px-5 pt-4 pb-2">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
+            <h2 id="player-name-modal-title" className="text-base sm:text-lg font-bold leading-snug">
+              লিডারবোর্ডে নাম তুলতে আগে তোমার নাম সেট করো!
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-amber-900 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="px-5 pt-2 pb-5 space-y-3">
+          <div>
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
+              placeholder="তোমার নাম লেখো..."
+              maxLength={40}
+              aria-label="তোমার নাম লেখো"
+              className="w-full px-3.5 py-3 rounded-xl bg-white border-[2.5px] border-[#1A0F0A] text-sm sm:text-base font-bold text-[#1F1915] placeholder:text-[#1F1915]/45 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            {errorMsg && (
+              <p className="mt-2 text-xs sm:text-sm font-bold text-red-600" role="alert">
+                {errorMsg}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white border-[3px] border-[#1A0F0A] shadow-[0_4px_0_#1A0F0A] active:translate-y-0.5 active:shadow-none font-bold text-sm sm:text-base transition-all cursor-pointer"
+          >
+            {mode === 'start' ? 'সেভ করে খেলা শুরু করো' : 'নাম সেভ করো'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+

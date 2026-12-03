@@ -1,42 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, Pencil } from 'lucide-react';
+import React from 'react';
 import { getLobbyLevelInfo } from '../utils/storage';
 
 interface LobbyProfileBannerProps {
   playerName: string;
-  onChangeName: (nextName: string) => void;
+  hasNameSet: boolean;
+  onOpenNameModal: () => void;
   careerTotalCash: number;
   bestScore: number;
 }
 
 export const LobbyProfileBanner: React.FC<LobbyProfileBannerProps> = ({
   playerName,
-  onChangeName,
+  hasNameSet,
+  onOpenNameModal,
   careerTotalCash,
   bestScore,
 }) => {
-  const [editing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState(playerName);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setDraftName(playerName);
-  }, [playerName]);
-
-  useEffect(() => {
-    if (editing && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [editing]);
-
-  const commitName = () => {
-    const cleaned = draftName.trim() || 'মামা';
-    onChangeName(cleaned);
-    setDraftName(cleaned);
-    setEditing(false);
-  };
-
   const levelInfo = getLobbyLevelInfo(careerTotalCash);
 
   return (
@@ -122,50 +101,24 @@ export const LobbyProfileBanner: React.FC<LobbyProfileBannerProps> = ({
           </span>
         </div>
 
-        {/* Name + Level + XP Bar */}
+        {/* Name + Change Name Option + Level + XP Bar */}
         <div className="flex-1 min-w-0">
-          {editing ? (
-            <div className="flex items-center gap-1">
-              <input
-                ref={inputRef}
-                type="text"
-                maxLength={18}
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitName();
-                  if (e.key === 'Escape') {
-                    setDraftName(playerName);
-                    setEditing(false);
-                  }
-                }}
-                onBlur={commitName}
-                aria-label="খেলোয়াড়ের নাম লিখুন"
-                className="w-full min-w-0 px-2 py-1 rounded bg-stone-900 border border-amber-400 text-sm font-bold text-[#FFFDF7] focus:outline-none"
-              />
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={commitName}
-                aria-label="নাম সেভ করুন"
-                className="p-1.5 rounded bg-emerald-500 text-white hover:bg-emerald-400 shrink-0 cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`font-bold text-sm sm:text-base truncate ${
+                hasNameSet ? 'text-[#FFFDF7]' : 'text-amber-200/80 italic'
+              }`}
+            >
+              {hasNameSet ? playerName : 'নাম সেট করা হয়নি'}
+            </span>
             <button
               type="button"
-              onClick={() => setEditing(true)}
-              title="নাম পরিবর্তন করতে ক্লিক করুন"
-              className="group flex items-center gap-1.5 max-w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+              onClick={onOpenNameModal}
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/55 text-amber-200 text-[11px] font-bold transition-colors cursor-pointer"
             >
-              <span className="font-bold text-sm sm:text-base text-[#FFFDF7] truncate">
-                {playerName}
-              </span>
-              <Pencil className="w-3.5 h-3.5 text-amber-400/80 group-hover:text-amber-300 shrink-0" />
+              <span>✏️ নাম বদলান</span>
             </button>
-          )}
+          </div>
 
           {/* Level Title */}
           <p className="text-[11px] sm:text-xs font-bold text-amber-300 truncate mt-0.5">
