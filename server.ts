@@ -40,6 +40,12 @@ async function startServer() {
     );
   });
 
+  app.get('/_vercel/insights/*', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send('/* Vercel Web Analytics stub for local preview */');
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

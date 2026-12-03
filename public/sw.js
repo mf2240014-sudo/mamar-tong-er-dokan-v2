@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mamar-tong-dokan-v4';
+const CACHE_NAME = 'mamar-tong-dokan-v5';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -56,7 +56,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_vercel/')) return;
   if (url.pathname.endsWith('.xml') || url.pathname.endsWith('.txt')) return;
 
   // Navigation requests: Network-first with offline index.html fallback
